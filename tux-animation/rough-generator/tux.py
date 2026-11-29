@@ -9,8 +9,8 @@ duck = json.load(open("duck.json"))
 INK = "#060406"
 BODY = "#23262d"
 BELLY = "#fbfbf8"
-BEAK = "#f5b400"
-BEAK_DARK = "#d98a00"
+BEAK = "#f4c20d"
+BEAK_LOW = "#c9c614"
 FOOT = "#fc6604"
 SHADOW = "#343234"
 SW = 13  # outline width
@@ -18,47 +18,33 @@ SW = 13  # outline width
 mean_tilt = sum(d["tilt"] for d in duck[:12]) / 12
 
 
-def foot_path(x0, y0, x1, y1):
-    """Webbed Tux foot inside a bbox: rounded heel at top, three toes at bottom."""
-    w, h = x1 - x0, y1 - y0
-    cx = (x0 + x1) / 2
-    toes = []
-    n = 3
-    for i in range(n):
-        tx0 = x0 + w * i / n
-        tx1 = x0 + w * (i + 1) / n
-        toes.append(f"Q {(tx0 + tx1) / 2:.1f} {y1 + h * 0.10:.1f} {tx1:.1f} {y1 - h * 0.12 if i < n - 1 else y1 - h * 0.25:.1f}")
-    return (f"M {x0:.1f} {y1 - h * 0.25:.1f} "
-            f"C {x0 - w * 0.05:.1f} {y0 + h * 0.35:.1f} {cx - w * 0.25:.1f} {y0:.1f} {cx:.1f} {y0:.1f} "
-            f"C {cx + w * 0.25:.1f} {y0:.1f} {x1 + w * 0.05:.1f} {y0 + h * 0.35:.1f} {x1:.1f} {y1 - h * 0.25:.1f} "
-            f"L {x0 + w * 2 / 3:.1f} {y1 - h * 0.12:.1f} ".replace(f"L {x0 + w * 2 / 3:.1f} {y1 - h * 0.12:.1f} ", "")
-            + f"M {x0:.1f} {y1 - h * 0.25:.1f} " + " ".join(toes) + " Z")
-
-
-def foot_svg(f, lifted):
+def foot_svg(f, lifted, body_bottom=None):
     x0, y0, x1, y1 = f["xmin"], f["ymin"], f["xmax"], f["ymax"]
-    # Tux feet are wider and flatter than duck feet; widen a bit around the centroid
     cx, w, h = (x0 + x1) / 2, (x1 - x0), (y1 - y0)
-    w = max(w * 1.15, 95)
-    h = max(h, 55) if lifted else min(max(h * 0.75, 50), 70)
-    yb = y1
-    x0, x1, y0 = cx - w / 2, cx + w / 2, yb - h
-    toes = " ".join(
-        f"Q {x0 + w * (i + .5) / 3:.1f} {yb + 10:.1f} {x0 + w * (i + 1) / 3:.1f} {yb - (h * .18 if i < 2 else h * .3):.1f}"
-        for i in range(3))
-    d = (f"M {x0:.1f} {yb - h * .3:.1f} "
-         f"C {x0:.1f} {y0 + h * .2:.1f} {cx - w * .25:.1f} {y0:.1f} {cx:.1f} {y0:.1f} "
-         f"C {cx + w * .25:.1f} {y0:.1f} {x1:.1f} {y0 + h * .2:.1f} {x1:.1f} {yb - h * .3:.1f} "
-         f"L {x0 + w:.1f} {yb - h * .3:.1f} "
-         f"M {x0:.1f} {yb - h * .3:.1f} {toes} Z")
-    # simpler closed outline: heel arc then toes back along bottom
-    d = (f"M {x1:.1f} {yb - h * .3:.1f} "
-         f"C {x1:.1f} {y0 + h * .2:.1f} {cx + w * .25:.1f} {y0:.1f} {cx:.1f} {y0:.1f} "
-         f"C {cx - w * .25:.1f} {y0:.1f} {x0:.1f} {y0 + h * .2:.1f} {x0:.1f} {yb - h * .3:.1f} "
-         + " ".join(
-             f"Q {x0 + w * (i + .5) / 3:.1f} {yb + h * .08:.1f} {x0 + w * (i + 1) / 3:.1f} {(yb - h * .12) if i < 2 else (yb - h * .3):.1f}"
-             for i in range(3)) + " Z")
-    return f'<path d="{d}" fill="{FOOT}" stroke="{INK}" stroke-width="{SW}" stroke-linejoin="round"/>'
+    if lifted:
+        # shovel-shaped webbed foot seen from below, like the duck's lifted foot, with a crease slit
+        w = max(w * 1.05, 70); h = max(h, 60)
+        x0, x1 = cx - w / 2, cx + w / 2
+        d = (f"M {x0:.1f} {y0 + h * .12:.1f} "
+             f"Q {cx:.1f} {y0 - h * .06:.1f} {x1:.1f} {y0 + h * .06:.1f} "
+             f"Q {x1 + w * .04:.1f} {y0 + h * .6:.1f} {cx + w * .1:.1f} {y1:.1f} "
+             f"Q {x0 + w * .05:.1f} {y0 + h * .75:.1f} {x0:.1f} {y0 + h * .12:.1f} Z")
+        sx, sy, sh = cx + w * .02, y0 + h * .5, h * .28
+        slit = (f"M {sx - w * .04:.1f} {sy - sh:.1f} Q {sx + w * .07:.1f} {sy:.1f} {sx:.1f} {sy + sh:.1f} "
+                f"Q {sx - w * .05:.1f} {sy:.1f} {sx - w * .04:.1f} {sy - sh:.1f} Z")
+        return (f'<path d="{d}" fill="{FOOT}" stroke="{INK}" stroke-width="{SW}" stroke-linejoin="round"/>'
+                f'<path d="{slit}" fill="{INK}"/>')
+    # planted foot: short leg + flat webbed foot with a dot, like the duck's standing foot
+    fw = max(w * 1.3, 120); fh = 38
+    yb = y1; ft = yb - fh
+    leg_top = (body_bottom - 4) if body_bottom else ft - 50
+    lw = 22
+    leg = (f'<path d="M {cx - lw / 2:.1f} {leg_top:.1f} L {cx - lw / 2 - 3:.1f} {ft + 6:.1f} L {cx + lw / 2 + 3:.1f} {ft + 6:.1f} '
+           f'L {cx + lw / 2:.1f} {leg_top:.1f} Z" fill="{FOOT}" stroke="{INK}" stroke-width="{SW * .8:.1f}" stroke-linejoin="round"/>')
+    d = (f"M {cx - fw * .5:.1f} {yb - 4:.1f} L {cx - fw * .12:.1f} {ft:.1f} L {cx + fw * .12:.1f} {ft:.1f} "
+         f"L {cx + fw * .5:.1f} {yb - 4:.1f} Q {cx:.1f} {yb + 10:.1f} {cx - fw * .5:.1f} {yb - 4:.1f} Z")
+    return (leg + f'<path d="{d}" fill="{FOOT}" stroke="{INK}" stroke-width="{SW}" stroke-linejoin="round"/>'
+            f'<circle cx="{cx:.1f}" cy="{ft + fh * .55:.1f}" r="7" fill="{INK}"/>')
 
 
 def frame_svg(d):
@@ -70,7 +56,7 @@ def frame_svg(d):
     tilt = (d["tilt"] - mean_tilt) * 0.55
     yaw = max(-1, min(1, (d["beak"]["cx"] - d["bodyc"][0]) / 90))  # +1 looks right
     yaw = yaw * 2 - 1 if False else yaw
-    bottom = planted["ymin"] + 25
+    bottom = min(planted["ymin"] + 10, planted["ymax"] - 60)
     top = d["top"] + 15
     H = bottom - top
     hipx = (d["bodyc"][0] + (fl["cx"] + fr["cx"]) / 2) / 2
@@ -99,14 +85,18 @@ def frame_svg(d):
         ex = fx + side * 42 * (1 - 0.25 * abs(yaw)) * near
         rx, ry = 30 * near, 40
         px = ex + yaw * 9 + side * 3
-        eyes.append(f'<ellipse cx="{ex:.1f}" cy="{ey:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{BELLY}" stroke="{INK}" stroke-width="{SW * .7:.1f}"/>'
-                    f'<ellipse cx="{px:.1f}" cy="{ey + 8:.1f}" rx="{11 * near:.1f}" ry="{16:.1f}" fill="{INK}"/>'
-                    f'<circle cx="{px + 4:.1f}" cy="{ey + 1:.1f}" r="4" fill="#fff"/>')
+        eyes.append(f'<ellipse cx="{ex:.1f}" cy="{ey:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="#ffffff" stroke="{INK}" stroke-width="{SW * .7:.1f}"/>'
+                    f'<circle cx="{px:.1f}" cy="{ey + 6:.1f}" r="{10 * near:.1f}" fill="{INK}"/>')
     by = -H * .7
-    beak = (f'<path d="M {fx - 62:.1f} {by:.1f} C {fx - 40:.1f} {by - 34:.1f} {fx + 40:.1f} {by - 34:.1f} {fx + 62:.1f} {by:.1f} '
-            f'C {fx + 30:.1f} {by + 26:.1f} {fx - 30:.1f} {by + 26:.1f} {fx - 62:.1f} {by:.1f} Z" '
-            f'fill="{BEAK}" stroke="{INK}" stroke-width="{SW * .8:.1f}" stroke-linejoin="round"/>'
-            f'<path d="M {fx - 58:.1f} {by + 1:.1f} Q {fx:.1f} {by + 12:.1f} {fx + 58:.1f} {by + 1:.1f}" fill="none" stroke="{BEAK_DARK}" stroke-width="7" stroke-linecap="round"/>')
+    beak = (f'<path d="M {fx - 64:.1f} {by:.1f} C {fx - 42:.1f} {by - 36:.1f} {fx + 42:.1f} {by - 36:.1f} {fx + 64:.1f} {by:.1f} '
+            f'C {fx + 30:.1f} {by + 30:.1f} {fx - 30:.1f} {by + 30:.1f} {fx - 64:.1f} {by:.1f} Z" '
+            f'fill="{BEAK_LOW}"/>'
+            f'<path d="M {fx - 64:.1f} {by:.1f} C {fx - 42:.1f} {by - 36:.1f} {fx + 42:.1f} {by - 36:.1f} {fx + 64:.1f} {by:.1f} '
+            f'Q {fx:.1f} {by + 8:.1f} {fx - 64:.1f} {by:.1f} Z" fill="{BEAK}"/>'
+            f'<path d="M {fx - 64:.1f} {by:.1f} Q {fx:.1f} {by + 8:.1f} {fx + 64:.1f} {by:.1f}" fill="none" stroke="{INK}" stroke-width="{SW * .7:.1f}" stroke-linecap="round"/>'
+            f'<path d="M {fx - 64:.1f} {by:.1f} C {fx - 42:.1f} {by - 36:.1f} {fx + 42:.1f} {by - 36:.1f} {fx + 64:.1f} {by:.1f} '
+            f'C {fx + 30:.1f} {by + 30:.1f} {fx - 30:.1f} {by + 30:.1f} {fx - 64:.1f} {by:.1f} Z" '
+            f'fill="none" stroke="{INK}" stroke-width="{SW * .9:.1f}" stroke-linejoin="round"/>')
     # flippers swing opposite to the lifted foot
     flips = []
     for side in (-1, 1):
@@ -122,15 +112,16 @@ def frame_svg(d):
               f'ry="{max(40, (sy1 - bottom) * .55):.1f}" fill="{SHADOW}"/>')
 
     lifted = fl if lifted_left else fr
-    feet_back = foot_svg(planted, False)
+    feet_back = foot_svg(planted, False, bottom)
     feet_front = foot_svg(lifted, True)
     g = (f'<g transform="translate({hipx:.1f} {bottom:.1f}) rotate({tilt:.2f})">'
          + "".join(flips)
          + f'<path d="{body}" fill="{BODY}" stroke="{INK}" stroke-width="{SW}" stroke-linejoin="round"/>'
          + f'<path d="{belly}" fill="{BELLY}" stroke="{INK}" stroke-width="{SW * .6:.1f}"/>'
          + "".join(eyes) + beak + "</g>")
+    g = g + feet_back
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">'
-            + shadow + feet_back + g + feet_front + "</svg>")
+            + shadow + g + feet_front + "</svg>")
 
 
 for d in duck[:12]:
