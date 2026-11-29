@@ -1,28 +1,28 @@
 # Framework 12 🚧 WIP
 
-Sammlung von Anpassungen für meinen **Framework Laptop 12** mit **Fedora KDE Plasma** – Theme, Animationen und Setup.
+A collection of customizations for my **Framework Laptop 12** running **Fedora KDE Plasma** – theme, animations and setup.
 
-> **Work in progress:** Hier wird gerade gebaut. Noch nicht zum Nachbauen gedacht.
+> **Work in progress:** Things are still being built here. Not ready to be reused yet.
 
-## Inhalt
+## Contents
 
-| Ordner | Was |
+| Folder | What |
 | --- | --- |
-| [`tux-animation/`](tux-animation/) | Tux-Laufanimation, gezeichnet in Krita (12 Frames) |
-| `theme/` | KDE-Theme *(folgt)* |
+| [`tux-animation/`](tux-animation/) | Tux walk cycle, drawn in Krita (12 frames) |
+| `theme/` | KDE theme *(coming soon)* |
 
 ### tux-animation
 
-- `TuxWalk_setup.kra` – Krita-Projektdatei
-- `frame_00.png` – `frame_11.png` – Einzelbilder der Animation
-- `Walking-Duck.gif` – Vorlage für den Bewegungsablauf (siehe Credits)
+- `TuxWalk_setup.kra` – Krita project file
+- `frame_00.png` – `frame_11.png` – individual animation frames
+- `Walking-Duck.gif` – reference for the walk cycle (see credits)
 
-## Credits
+## Credits & Attribution
 
-- **Tux** – Original-Pinguin von Larry Ewing (lewing@isc.tamu.edu), erstellt mit [The GIMP](https://www.gimp.org/).
-- **Walk-Cycle-Vorlage** – Die Laufbewegung basiert auf dem GIF einer laufenden Cartoon-Ente (`Walking-Duck.gif`). Die ursprüngliche Urheberin bzw. der ursprüngliche Urheber ist bisher unbekannt. Wenn du weißt, von wem die Animation stammt, oder sie selbst gemacht hast: Bitte melde dich über ein [Issue](https://github.com/arndrath/framework12/issues). Dann ergänze ich den Credit.
-- **Tux-Animation** – Arnd Rath ([arndrath.com](https://arndrath.com))
+- **Animation Reference:** Inspired by the viral *"Walking Duck"* meme GIF (original artist unknown). If you made this animation or know who did, please [open an issue](https://github.com/arndrath/framework12/issues) and I'll add proper credit.
+- **Tux Design:** Based on the original Linux mascot **Tux** created by Larry Ewing (`lewing@isc.tamu.edu`) using [The GIMP](https://www.gimp.org/).
+- **Tux Animation:** Arnd Rath ([arndrath.com](https://arndrath.com))
 
-## Lizenz
+## License
 
-Noch nicht festgelegt.
+Not decided yet.
