@@ -8,7 +8,8 @@ from kra import write_layer
 
 SRC = Path("/tmp/kra")  # extracted TuxWalk_setup.kra
 FRAMES = Path(sys.argv[1])
-OUT = Path(sys.argv[2])
+CONTOUR = Path(sys.argv[2])
+OUT = Path(sys.argv[3])
 NAME = "TuxWalk_rough"
 W = H = 1000
 N = 12
@@ -46,20 +47,26 @@ def add(name, fname, opacity=255, locked=0, keyframes=False, label=0):
     layers.append("   <layer " + " ".join(f'{k}="{v}"' for k, v in attrs.items()) + "/>")
 
 
-# empty working layers on top
-for i, nm in enumerate(["Lineart", "Color", "Shadow"]):
-    fn = f"layer{10 + i}"; still(fn, empty); add(nm, fn)
+def animated(name, base, images, opacity=255, label=0, locked=0, visible=1):
+    names = []
+    for t, rgba in enumerate(images):
+        fn = base if t == 0 else f"{base}.f{t}"
+        write_layer(L / fn, rgba); (L / f"{fn}.defaultpixel").write_bytes(ZERO)
+        names.append(fn)
+    (L / f"{base}.icc").write_bytes(icc)
+    (L / f"{base}.keyframes.xml").write_text(kf_xml(names))
+    add(name, base, opacity=opacity, keyframes=True, label=label, locked=locked)
+    if not visible:
+        layers[-1] = layers[-1].replace('visible="1"', 'visible="0"')
 
-# animated Tux rough
-names = []
-for t in range(N):
-    fn = "layer20" if t == 0 else f"layer20.f{t}"
-    rgba = np.asarray(Image.open(FRAMES / f"tux_{t:02d}.png").convert("RGBA"))
-    write_layer(L / fn, rgba); (L / f"{fn}.defaultpixel").write_bytes(ZERO)
-    names.append(fn)
-(L / "layer20.icc").write_bytes(icc)
-(L / "layer20.keyframes.xml").write_text(kf_xml(names))
-add("Tux rough", "layer20", opacity=255, keyframes=True, label=4)
+
+# empty working layers on top, already with a blank keyframe on every frame
+for i, nm in enumerate(["Lineart", "Color", "Shadow"]):
+    animated(nm, f"layer{10 + i}", [empty] * N)
+
+load = lambda p: np.asarray(Image.open(p).convert("RGBA"))
+animated("Tux contour (Vorschlag)", "layer15", [load(CONTOUR / f"contour_{t:02d}.png") for t in range(N)], label=1)
+animated("Tux rough", "layer20", [load(FRAMES / f"tux_{t:02d}.png") for t in range(N)], opacity=128, label=4, visible=0)
 
 # duck reference: reuse original keyframe tiles untouched
 for f in (SRC / "TuxWalk_setup/layers").glob("layer2*"):

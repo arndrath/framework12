@@ -16,7 +16,7 @@ A collection of customizations for my **Framework Laptop 12** running **Fedora K
 ### tux-animation
 
 - `TuxWalk_setup.kra` – Krita project file with the duck reference
-- `TuxWalk_rough.kra` – rough pass: the duck frames recolored as Tux, ready to draw over (12 frames, 20 fps). Layers: `Lineart`, `Color`, `Shadow` (empty), `Tux rough`, `Duck reference` (30 %, locked), `Background`
+- `TuxWalk_rough.kra` – rough pass: the duck frames recolored as Tux, ready to draw over (12 frames, 20 fps). Layers: `Lineart`, `Color`, `Shadow` (blank keyframes on every frame), `Tux contour (Vorschlag)` (blue penguin contour), `Tux rough` (hidden, 50 %), `Duck reference` (30 %, locked), `Background`
 - `TuxWalk_rough.gif` – preview of the rough pass
 - `frame_00.png` – `frame_11.png` – individual frames of the duck reference
 - `Walking-Duck.gif` – reference for the walk cycle (see credits)
