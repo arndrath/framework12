@@ -19,6 +19,7 @@ PlasmoidItem {
     readonly property color cLine: "#262626"
     readonly property color cMuted: "#8a8a8a"
     readonly property color cInk: "#f2f2f2"
+    readonly property color cLine2: "#5a5a5a" // shortcut hint, quieter than muted
 
     P5Support.DataSource {
         id: exec
@@ -31,26 +32,16 @@ PlasmoidItem {
 
     Component {
         id: searchField
-    Item {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 10
-        Layout.fillHeight: true
-
-        Rectangle {
-            id: field
-            anchors.fill: parent
-            anchors.topMargin: 6
-            anchors.bottomMargin: 6
-            color: root.cBg
-            radius: 0
-            border.width: 1
-            border.color: mouse.containsMouse ? root.cMuted : root.cLine
+        // No box, no outline (lines mean "active" in Raster): icon + word + quiet shortcut
+        Item {
+            Layout.preferredWidth: row.implicitWidth + 24
+            Layout.minimumWidth: row.implicitWidth + 24
+            Layout.fillHeight: true
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 6
+                id: row
+                anchors.centerIn: parent
+                spacing: 8
 
                 Kirigami.Icon {
                     source: "search"
@@ -64,12 +55,11 @@ PlasmoidItem {
                     color: mouse.containsMouse ? root.cInk : root.cMuted
                     font.family: "IBM Plex Sans"
                     font.pixelSize: 13
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
                 }
+                Item { Layout.preferredWidth: 8 }
                 Text {
                     text: "ALT+SPACE"
-                    color: root.cMuted
+                    color: root.cLine2
                     font.family: "IBM Plex Mono"
                     font.pixelSize: 10
                     font.letterSpacing: 0.5
@@ -84,6 +74,5 @@ PlasmoidItem {
                 onClicked: root.openSearch()
             }
         }
-    }
     }
 }
