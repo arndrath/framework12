@@ -1,6 +1,6 @@
 # Raster 🚧 WIP
 
-KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits on white paper, tools live in a black frame. Red (`#d71921`) is the only signal colour, no accent colour.
+KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits on off-white paper (`#f4f4f2`), tools live in a black frame. Red (`#d71921`) is the only signal colour, no accent colour.
 
 ## Files
 
