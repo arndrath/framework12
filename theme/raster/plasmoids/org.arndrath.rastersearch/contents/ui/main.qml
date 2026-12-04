@@ -8,7 +8,10 @@ import org.kde.plasma.plasma5support as P5Support
 
 PlasmoidItem {
     id: root
-    preferredRepresentation: fullRepresentation
+    // Same field in panel (compact) and elsewhere (full), so Plasma never shows a plain icon
+    preferredRepresentation: compactRepresentation
+    compactRepresentation: searchField
+    fullRepresentation: searchField
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
     // Raster tokens
@@ -26,7 +29,9 @@ PlasmoidItem {
         exec.connectSource("busctl --user call org.kde.krunner /App org.kde.krunner.App toggleDisplay")
     }
 
-    fullRepresentation: Item {
+    Component {
+        id: searchField
+    Item {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 16
         Layout.minimumWidth: Kirigami.Units.gridUnit * 10
         Layout.fillHeight: true
@@ -79,5 +84,6 @@ PlasmoidItem {
                 onClicked: root.openSearch()
             }
         }
+    }
     }
 }
