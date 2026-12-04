@@ -7,6 +7,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | File | What |
 | --- | --- |
 | `Raster.colors` | KDE colour scheme |
+| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#262626` on black) + generator script |
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
 
 ## Install (colour scheme)
@@ -30,6 +31,14 @@ cp plasma-style/metadata.json plasma-style/colors ~/.local/share/plasma/desktopt
 Then **System Settings → Colors & Themes → Plasma Style → Raster**. Remove: pick another style, `rm -r ~/.local/share/plasma/desktoptheme/Raster`.
 
 The SVGs come from KDE's Breeze Plasma Style (LGPL); only the metadata and colours are stored here.
+
+## Install (wallpaper)
+
+```fish
+cp -r wallpaper/Raster ~/.local/share/wallpapers/
+```
+
+Then right-click the desktop → **Desktop and Wallpaper → Raster**, positioning **Scaled and Cropped**. Images are rendered for 1920×1200 at 125 % scaling (landscape + portrait). Other screens: `python3 wallpaper/tools/make_dots.py WIDTH HEIGHT SCALE out.png`.
 
 ## Fonts
 
