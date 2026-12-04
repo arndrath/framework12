@@ -3,8 +3,8 @@ function notes --description 'Notizen durchsuchen und öffnen (Enter), neu anleg
     mkdir -p $dir
     while true
         set -l pick (fd --type f -e md -e txt --base-directory $dir | sort | \
-            fzf --prompt 'Notizen › ' \
-                --header 'Enter öffnen · Ctrl+N neu (Eingabe = Kategorie/Titel) · Esc zurück' \
+            fzf --prompt 'Notizen › ' --layout=reverse \
+                --header 'Enter öffnen · Ctrl+N neu (Kategorie/Titel) · Esc zurück · in der Notiz: Ctrl+S speichern, Ctrl+Q zurück' \
                 --preview "bat --style=plain --color=always $dir/{}" \
                 --preview-window 'down,60%,wrap' \
                 --print-query --expect ctrl-n)
