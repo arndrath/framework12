@@ -10,7 +10,7 @@ edge. At 125 % the step is 20 device px, so a dot sits on every second tick and 
 mark of the rulers.
 
 Modes:
-  paper  (default)  dots #dcdcdc on #f4f4f2   desktop
+  paper  (default)  dots #c8c8c6 on #e0e0de   desktop (grey paper, variant C)
   frame             dots #262626 on #000000   boot, login, lock screen (later)
 
 usage: make_dots.py WIDTH HEIGHT SCALE OUT.png [paper|frame]
@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw
 
 SPACING, DOT = 16, 2.5
 MODES = {
-    "paper": ((0xf4, 0xf4, 0xf2), (0xdc, 0xdc, 0xdc)),   # background, dot
+    "paper": ((0xe0, 0xe0, 0xde), (0xc8, 0xc8, 0xc6)),   # background, dot
     "frame": ((0x00, 0x00, 0x00), (0x26, 0x26, 0x26)),
 }
 SS = 8  # supersampling

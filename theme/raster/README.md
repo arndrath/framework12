@@ -7,7 +7,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | File | What |
 | --- | --- |
 | `Raster.colors` | KDE colour scheme |
-| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#dcdcdc` on paper `#f4f4f2`, grid from the screen edge so it lines up with the rulers) + generator script (`paper` / `frame` mode) |
+| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#c8c8c6` on grey paper `#e0e0de`, grid from the screen edge so it lines up with the rulers) + generator script (`paper` / `frame` mode) |
 | `kitty/raster.conf`, `kitty/tab_bar.py` | Kitty: Glass TTY, frame colours, grey ANSI palette with red as the only signal; tabs as plain words on a fine line, active one white |
 | `micro/` | micro editor settings + Raster colour scheme |
 | `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
