@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Raster rulers
+Comment=Rulers in the frame of the Raster desktop
+Exec=@BIN@
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

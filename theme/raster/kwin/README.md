@@ -4,9 +4,9 @@ A KWin script and a KWin effect for the Raster desktop (Plasma 6.x, KWin 6.8, Wa
 
 | Folder | What |
 | --- | --- |
-| `raster/` | KWin script **Raster**: free windows make room for the right side, KRunner stays centred |
+| `raster/` | KWin script **Raster**: free windows make room for the right side and the rulers, KRunner stays centred, pointer and shortcut for the rulers |
 | `rasterslide/` | KWin effect **Raster Slide**: the side slides in and out, windows glide along |
-| `tools/` | `kwin-run.sh` (load a single script for tests), `cursor-probe.js` (Block 2 measurement) |
+| `tools/` | `kwin-run.sh` (load a single script for tests), `cursor-probe.js` (pointer event rate, Block 2) |
 | `install.fish` | install / update / remove both packages for the current user |
 
 ```fish
@@ -48,11 +48,14 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
 
 **4. KRunner centred** (script). KRunner positions itself in the middle of the free area, so with the side open it sat left of the screen's centre. The script moves it to the screen's centre, snapped to a physical pixel, right under the top bar (top of the maximise area). It does this every time KRunner opens or changes size, and it stays above the side.
 
-**5. Cursor position for the rulers (Block 2, preparation only).** `workspace.cursorPosChanged` exists in KWin 6.8 and fires on every pointer move. `tools/cursor-probe.js` measures it:
+**5. Rulers** (script, Block 2). The rulers are drawn by `raster-rulers` (see [`../rulers/`](../rulers/)), a layer-shell client that learns neither where KWin put it nor where the pointer is. The script tells it over D-Bus (`org.raster.Rulers`):
 
-- passing one position on via `callDBus` costs KWin about **0.02 ms** (1000 calls: 19 ms). At a touchpad's 100–125 Hz that is about 0.25 % of one core, so it is not an issue for KWin.
-- the real event rate still has to be measured while moving the pointer: run the probe and move the mouse for 10 s.
-- the open question is the receiving end. A plasmoid cannot own a D-Bus name from plain QML. Options for Block 2: a small C++ plugin for the ruler plasmoid that receives the position; a KWin effect that draws the cursor ticks over the ruler strips itself, so no IPC is needed and it runs in sync with the compositor; or a QML KWin script. Whichever is chosen, it should throttle to at most one update per frame.
+- `geometry`: where each ruler's reserve is, on every change (side opens/closes, rotation)
+- `cursor`: every pointer move (`workspace.cursorPosChanged`, about 0.02–0.04 ms each; measured 13–139 events/s). `raster-rulers` drops moves that stay on the same pixel and paints at most once per frame.
+- `fullScreen`: whether a full-screen window is up on eDP-1 (the rulers hide)
+- positions go as integers in 1/256 px: `callDBus` sends whole JS numbers as `int32` and others as `double`, so plain numbers would change the signature from call to call
+
+It also keeps free windows out of the ruler strips the same way as for the side (and puts them back when the rulers are switched off), and registers the shortcut **Meta+R** (*Raster: Lineale ein/aus*, changeable in *System Settings → Keyboard → Shortcuts → KWin*).
 
 ## Testing
 
