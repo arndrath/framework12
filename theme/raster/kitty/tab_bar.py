@@ -1,6 +1,7 @@
 # Raster · kitty tab bar
 # Tabs are plain words, aligned with the terminal text. One fine line runs
-# under the whole tab bar (topline #262626); under the active tab it turns
+# under the whole tab bar, from the left edge of the panel (topline #262626),
+# in line with the lower edge of the rulers; under the active tab it turns
 # white (Raster: "a solid line means: this one"). Inactive tabs are grey.
 # Text colours come from raster.conf (active_tab_* / inactive_tab_*).
 from kitty.fast_data_types import Screen
@@ -22,6 +23,11 @@ def draw_tab(
     extra_data: ExtraData,
 ) -> int:
     screen.cursor.decoration = 1  # straight underline everywhere ...
+    if index == 1:
+        # the tab bar has no margin: one grey underlined blank cell takes its place, so
+        # the line reaches the left edge and the text lines up with the terminal text
+        screen.cursor.decoration_fg = _rgb(LINE)
+        screen.draw(" ")
     screen.cursor.decoration_fg = _rgb(ACTIVE if tab.is_active else LINE)
     draw_title(draw_data, screen, tab, index, max_title_length)
     end = screen.cursor.x
