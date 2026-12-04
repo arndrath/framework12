@@ -5,6 +5,7 @@ Kitty as a panel on the right edge (reserves its width, maximised windows make r
 | File | Goes to |
 | --- | --- |
 | `notes.fish`, `note.fish` | `~/.config/fish/functions/` |
+| `raster-line.png` | `~/.config/kitty/` (fine line on the left edge) |
 | `raster-right.fish` | `~/.config/kitty/` (needs `allow_remote_control yes` in `kitty.conf`) |
 
 Toggle (gesture / shortcut):
