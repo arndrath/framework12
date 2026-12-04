@@ -60,6 +60,9 @@ PlasmoidItem {
                 Text {
                     text: "ALT+SPACE"
                     color: root.cLine2
+                    // shortcut only on hover; keeps its space so nothing shifts
+                    opacity: mouse.containsMouse ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
                     font.family: "IBM Plex Mono"
                     font.pixelSize: 10
                     font.letterSpacing: 0.5
