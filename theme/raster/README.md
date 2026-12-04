@@ -8,6 +8,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | --- | --- |
 | `Raster.colors` | KDE colour scheme |
 | `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#262626` on black) + generator script |
+| `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
 
 ## Install (colour scheme)
