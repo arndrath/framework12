@@ -1,0 +1,7 @@
+# Rechte Seite: Reiter Terminal | Notizen
+new_tab Terminal
+launch
+focus
+new_tab Notizen
+cd ~/Nextcloud/Notizen
+launch fish -C notes
