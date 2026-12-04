@@ -15,7 +15,7 @@ Two rulers in the black frame (Block 2, design principle 10): top, right under t
 | --- | --- |
 | `main.cpp`, `CMakeLists.txt` | `raster-rulers`, Qt 6 + LayerShellQt (builds with `qt6-qtbase-devel`, `layer-shell-qt-devel`) |
 | `raster-rulers.desktop` | autostart entry (template) |
-| `install.fish` | build, install, autostart, start; `--remove` |
+| `install.fish` | build, install, autostart, start; `--rebuild`, `--stop`, `--restart`, `--remove` |
 
 ## How it works
 
@@ -28,11 +28,21 @@ A layer-shell client does not learn where KWin put it or where the pointer is. T
 
 Why not plasmoids: Plasma cannot stack two panels on one edge (a ruler panel would cover the top bar), and a QML-only plasmoid cannot receive the pointer position over D-Bus (a C++ plasmoid needs `libplasma-devel`).
 
+## Build requirements
+
+Fedora packages (sudo, once):
+
+```fish
+sudo dnf install cmake gcc-c++ qt6-qtbase-devel layer-shell-qt-devel
+```
+
+`qt6-qtbase-devel` brings Qt Gui and Qt DBus, `layer-shell-qt-devel` the LayerShellQt headers and CMake config. Nothing from Plasma or KWin is needed to build. The binary is built locally and never committed (`build/` is in `.gitignore`).
+
 ## Install
 
 ```fish
 fish ../kwin/install.fish     # KWin script (pointer, shortcut, full screen, windows)
-fish install.fish             # build + install + start
+fish install.fish             # build + install + autostart + start
 ```
 
 What it writes:
@@ -45,12 +55,29 @@ What it writes:
 | `~/.local/share/kwin/scripts/raster/` | KWin script (updated) | `fish ../kwin/install.fish --remove` (removes the side features too) |
 | `~/.config/kglobalshortcutsrc`, group `[kwin]` | `RasterRulersToggle=Meta+R` | System Settings → Shortcuts → KWin → *Raster: Lineale ein/aus* |
 
-## Use
+## Commands
 
-- **Meta+R**: rulers on / off (stays after a new login)
-- D-Bus: `gdbus call --session -d org.raster.Rulers -o /rulers -m org.raster.Rulers.toggle` (also `setEnabled true|false`, `enabled`, `visible`)
-- remove completely: `fish install.fish --remove`, then `fish ../kwin/install.fish` (reinstalls the script; if you remove the script too, Meta+R stays listed in the shortcut settings until you delete it there)
-- debug: `RASTER_RULERS_DEBUG=1 ~/.local/share/raster/bin/raster-rulers` after `pkill -x raster-rulers`; output in `journalctl --user`
+| Command | What |
+| --- | --- |
+| **Meta+R** | rulers on / off (stays after a new login) |
+| `fish install.fish --stop` | stop the program (for tests; it comes back at the next login) |
+| `fish install.fish --restart` | stop and start the installed program again, no build |
+| `fish install.fish --rebuild` | clean build, install, restart (after a Qt / Plasma update) |
+| `fish install.fish --remove` | remove completely: stop, delete program, autostart entry and setting |
+
+D-Bus, same as Meta+R: `gdbus call --session -d org.raster.Rulers -o /rulers -m org.raster.Rulers.toggle` (also `setEnabled true|false`, `enabled`, `visible`).
+
+**Removing completely** also means the KWin script part: `--remove` takes the program away; the script's ruler code then only calls a D-Bus name nobody owns (cheap, harmless). To get rid of it too, install the script from a commit before the rulers (`fish ../kwin/install.fish`) or remove the script with `fish ../kwin/install.fish --remove` (that also ends the side features), and delete *Raster: Lineale ein/aus* in the shortcut settings.
+
+## After a Qt update: it does not start any more
+
+`raster-rulers` links against Qt and LayerShellQt. Fedora usually updates them together, but after a larger Qt update (e.g. 6.11 → 6.12) the old binary can fail to start or show no rulers.
+
+1. Look for the reason: `~/.local/share/raster/bin/raster-rulers` in a terminal (errors such as `version Qt_6.11 not found`, `undefined symbol`, `Failed to load shell integration layer-shell`), or `journalctl --user -b | grep raster-rulers`.
+2. Make sure the -devel packages match the new Qt: `sudo dnf upgrade cmake gcc-c++ qt6-qtbase-devel layer-shell-qt-devel` (they must be the same version as `qt6-qtbase` and `layer-shell-qt`, check with `rpm -q qt6-qtbase qt6-qtbase-devel layer-shell-qt layer-shell-qt-devel`).
+3. Rebuild from a clean folder and restart: `fish install.fish --rebuild`.
+
+For debugging: `fish install.fish --stop`, then `RASTER_RULERS_DEBUG=1 ~/.local/share/raster/bin/raster-rulers` (logs placement and state; stop with Ctrl+C), then `fish install.fish --restart`.
 
 ## Tested
 
