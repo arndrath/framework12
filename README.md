@@ -9,7 +9,17 @@ A collection of customizations for my **Framework Laptop 12** running **Fedora K
 | Folder | What |
 | --- | --- |
 | [`tux-animation/`](tux-animation/) | Tux walk cycle, drawn in Krita (12 frames) |
-| [`theme/raster/`](theme/raster/) | KDE theme „Raster“ *(WIP, colour scheme so far)* |
+| [`theme/raster/`](theme/raster/) | KDE theme „Raster“ *(WIP)* |
+
+### theme/raster
+
+Paper and frame: content on off-white paper, tools in a black frame, red as the only signal colour. See [`theme/raster/README.md`](theme/raster/README.md).
+
+- colour scheme, Plasma Style overlay, dot-grid wallpaper
+- `plasmoids/` – quiet search field for the panel (opens KRunner)
+- `kitty/`, `micro/` – terminal and editor theme
+- `right-side/` – kitty panel on the right edge with the tabs Terminal / Notizen
+- `kwin/` – KWin script + effect: windows make room for the right side, which slides in and out
 
 ![Tux walk cycle – rough pass](tux-animation/TuxWalk_rough.gif)
 
