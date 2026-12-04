@@ -8,6 +8,9 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | --- | --- |
 | `Raster.colors` | KDE colour scheme |
 | `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#262626` on black) + generator script |
+| `kitty/raster.conf`, `kitty/tab_bar.py` | Kitty: Glass TTY, frame colours, grey ANSI palette with red as the only signal; tabs as plain words on a fine line, active one white |
+| `micro/` | micro editor settings + Raster colour scheme |
+| `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
 | `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
 
