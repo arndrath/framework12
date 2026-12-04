@@ -1,6 +1,6 @@
 {
     "colorscheme": "simple",
-    "keymenu": true,
+    "keymenu": false,
     "statusformatl": "$(filename) $(modified)",
     "statusformatr": "Ctrl+S speichern · Ctrl+Q zurück"
 }
