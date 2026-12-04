@@ -7,7 +7,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | File | What |
 | --- | --- |
 | `Raster.colors` | KDE colour scheme |
-| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#262626` on black) + generator script |
+| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#dcdcdc` on paper `#f4f4f2`, grid from the screen edge so it lines up with the rulers) + generator script (`paper` / `frame` mode) |
 | `kitty/raster.conf`, `kitty/tab_bar.py` | Kitty: Glass TTY, frame colours, grey ANSI palette with red as the only signal; tabs as plain words on a fine line, active one white |
 | `micro/` | micro editor settings + Raster colour scheme |
 | `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
@@ -44,7 +44,7 @@ The SVGs come from KDE's Breeze Plasma Style (LGPL); only the metadata and colou
 cp -r wallpaper/Raster ~/.local/share/wallpapers/
 ```
 
-Then right-click the desktop → **Desktop and Wallpaper → Raster**, positioning **Scaled and Cropped**. Images are rendered for 1920×1200 at 125 % scaling (landscape + portrait). Other screens: `python3 wallpaper/tools/make_dots.py WIDTH HEIGHT SCALE out.png`.
+Then right-click the desktop → **Desktop and Wallpaper → Raster**, positioning **Scaled and Cropped**. Images are rendered for 1920×1200 at 125 % scaling (landscape + portrait). Other screens: `python3 wallpaper/tools/make_dots.py WIDTH HEIGHT SCALE out.png [paper|frame]` (`frame`: `#262626` dots on black, for boot / login / lock screen later). The grid starts at the screen edge (a dot every 20 device px at 125 %), so it lies on every second tick of the rulers.
 
 ## Fonts
 
