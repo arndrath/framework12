@@ -5,12 +5,12 @@ Kitty as a panel on the right edge (reserves its width, maximised windows make r
 | File | Goes to |
 | --- | --- |
 | `notes.fish`, `note.fish` | `~/.config/fish/functions/` |
-| `raster-right.session` | `~/.config/kitty/` |
+| `raster-right.fish` | `~/.config/kitty/` (needs `allow_remote_control yes` in `kitty.conf`) |
 
 Toggle (gesture / shortcut):
 
 ```
-kitten panel --edge=right --columns=640px --layer=top --focus-policy=on-demand --override-exclusive-zone --exclusive-zone=640 --single-instance --instance-group=raster-right --toggle-visibility -o startup_session=~/.config/kitty/raster-right.session
+kitten panel --edge=right --columns=640px --layer=top --focus-policy=on-demand --override-exclusive-zone --exclusive-zone=640 --single-instance --instance-group=raster-right --toggle-visibility fish ~/.config/kitty/raster-right.fish
 ```
 
 - `notes` – list with search and preview; Enter opens, Ctrl+N creates from what you typed
