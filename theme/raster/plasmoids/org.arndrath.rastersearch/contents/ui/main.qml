@@ -32,10 +32,13 @@ PlasmoidItem {
 
     Component {
         id: searchField
-        // No box, no outline (lines mean "active" in Raster): icon + word + quiet shortcut
+        // No box, no outline (lines mean "active" in Raster).
+        // Icon + word sit exactly in the centre; the shortcut fades in on hover
+        // to the right of it without moving anything.
         Item {
-            Layout.preferredWidth: row.implicitWidth + 24
-            Layout.minimumWidth: row.implicitWidth + 24
+            readonly property int gap: 16
+            Layout.preferredWidth: row.implicitWidth + 2 * (hint.implicitWidth + gap) + 16
+            Layout.minimumWidth: Layout.preferredWidth
             Layout.fillHeight: true
 
             RowLayout {
@@ -56,17 +59,20 @@ PlasmoidItem {
                     font.family: "IBM Plex Sans"
                     font.pixelSize: 13
                 }
-                Item { Layout.preferredWidth: 8 }
-                Text {
-                    text: "ALT+SPACE"
-                    color: root.cLine2
-                    // shortcut only on hover; keeps its space so nothing shifts
-                    opacity: mouse.containsMouse ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 120 } }
-                    font.family: "IBM Plex Mono"
-                    font.pixelSize: 10
-                    font.letterSpacing: 0.5
-                }
+            }
+
+            Text {
+                id: hint
+                anchors.left: row.right
+                anchors.leftMargin: parent.gap
+                anchors.verticalCenter: row.verticalCenter
+                text: "ALT+SPACE"
+                color: root.cLine2
+                font.family: "IBM Plex Mono"
+                font.pixelSize: 10
+                font.letterSpacing: 0.5
+                opacity: mouse.containsMouse ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 120 } }
             }
 
             MouseArea {
