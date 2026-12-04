@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            { "Name": "Arnd Rath" }
+        ],
+        "Description": "Search field for the panel that opens KRunner",
+        "Icon": "search",
+        "Id": "org.arndrath.rastersearch",
+        "License": "GPL-2.0-or-later",
+        "Name": "Raster Search",
+        "Version": "0.1"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
