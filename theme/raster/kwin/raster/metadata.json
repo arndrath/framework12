@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "raster",
+        "Name": "Raster",
+        "Description": "Raster desktop: free windows make room for the right side, KRunner stays centred under the top bar",
+        "Authors": [ { "Name": "arndrath" } ],
+        "Version": "0.1",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

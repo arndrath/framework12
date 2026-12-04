@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Id": "rasterslide",
+        "Name": "Raster Slide",
+        "Description": "The right side slides in and out; windows that make room for it glide along",
+        "Authors": [ { "Name": "arndrath" } ],
+        "Category": "Appearance",
+        "Version": "0.1",
+        "EnabledByDefault": false
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "javascript"
+}
