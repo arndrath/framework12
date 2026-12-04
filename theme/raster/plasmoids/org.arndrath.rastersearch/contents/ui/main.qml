@@ -15,10 +15,10 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
     // Raster tokens
-    readonly property color top: "#000000"
-    readonly property color topline: "#262626"
-    readonly property color topmuted: "#8a8a8a"
-    readonly property color topink: "#f2f2f2"
+    readonly property color cBg: "#000000"
+    readonly property color cLine: "#262626"
+    readonly property color cMuted: "#8a8a8a"
+    readonly property color cInk: "#f2f2f2"
 
     P5Support.DataSource {
         id: exec
@@ -41,10 +41,10 @@ PlasmoidItem {
             anchors.fill: parent
             anchors.topMargin: 6
             anchors.bottomMargin: 6
-            color: root.top
+            color: root.cBg
             radius: 0
             border.width: 1
-            border.color: mouse.containsMouse ? root.topmuted : root.topline
+            border.color: mouse.containsMouse ? root.cMuted : root.cLine
 
             RowLayout {
                 anchors.fill: parent
@@ -55,13 +55,13 @@ PlasmoidItem {
                 Kirigami.Icon {
                     source: "search"
                     isMask: true
-                    color: mouse.containsMouse ? root.topink : root.topmuted
+                    color: mouse.containsMouse ? root.cInk : root.cMuted
                     Layout.preferredWidth: 14
                     Layout.preferredHeight: 14
                 }
                 Text {
                     text: "Search"
-                    color: mouse.containsMouse ? root.topink : root.topmuted
+                    color: mouse.containsMouse ? root.cInk : root.cMuted
                     font.family: "IBM Plex Sans"
                     font.pixelSize: 13
                     Layout.fillWidth: true
@@ -69,7 +69,7 @@ PlasmoidItem {
                 }
                 Text {
                     text: "ALT+SPACE"
-                    color: root.topmuted
+                    color: root.cMuted
                     font.family: "IBM Plex Mono"
                     font.pixelSize: 10
                     font.letterSpacing: 0.5
