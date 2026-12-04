@@ -27,8 +27,8 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:View]
-BackgroundNormal=255,255,255
-BackgroundAlternate=255,255,255
+BackgroundNormal=244,244,242
+BackgroundAlternate=244,244,242
 DecorationFocus=17,17,17
 DecorationHover=102,102,102
 ForegroundNormal=17,17,17
@@ -41,8 +41,8 @@ ForegroundNeutral=17,17,17
 ForegroundPositive=17,17,17
 
 [Colors:Window]
-BackgroundNormal=255,255,255
-BackgroundAlternate=242,242,242
+BackgroundNormal=244,244,242
+BackgroundAlternate=234,234,232
 DecorationFocus=17,17,17
 DecorationHover=102,102,102
 ForegroundNormal=17,17,17
@@ -55,8 +55,8 @@ ForegroundNeutral=17,17,17
 ForegroundPositive=17,17,17
 
 [Colors:Button]
-BackgroundNormal=242,242,242
-BackgroundAlternate=242,242,242
+BackgroundNormal=234,234,232
+BackgroundAlternate=234,234,232
 DecorationFocus=17,17,17
 DecorationHover=102,102,102
 ForegroundNormal=17,17,17
