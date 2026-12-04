@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Authors": [
+            { "Name": "Arnd Rath" }
+        ],
+        "Description": "Raster – black frame, based on Breeze (KDE)",
+        "Id": "Raster",
+        "License": "LGPL-2.1-or-later",
+        "Name": "Raster",
+        "Version": "0.1",
+        "Website": "https://github.com/arndrath/framework12"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
