@@ -1,8 +1,13 @@
 // Raster rulers (Block 2): two rulers in the black frame of the Raster desktop.
 //
 // Top ruler right under the top bar, left ruler at the left edge of the paper below it, 14 px
-// thick. Zero is the screen edge. All sizes are logical px; ticks and the pointer mark are
-// snapped to physical pixels (125 % on the Framework 12), so every line is one device pixel.
+// thick. Zero is the screen edge.
+//
+// The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines up
+// with the wallpaper grid, which is rendered in device pixels from the screen edge: a tick
+// every 10 device px, a dot every 20. Tick lengths (3/6/9), thickness (14), font and the
+// pointer mark stay in logical px; the mark is snapped to the device pixel under the pointer.
+// Every line is one device pixel wide.
 //
 // Each ruler is two layer-shell surfaces:
 //
@@ -192,12 +197,15 @@ private:
         // Numbers stay clear of the short ticks: their baseline is 1 px above them.
         const int baseline = (m_edge == Top ? dev.height() : dev.width()) - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
 
-        const qreal begin = start();
-        const qreal end = begin + (m_edge == Top ? width() : height());
-        for (int l = int(std::ceil(begin / 10)) * 10; l < end; l += 10) {
-            if (l == 0 || (m_edge == Top && l < begin + THICKNESS)) continue;   // corner stays empty
-            const int at = device(l);
-            const int len = qRound(tickLength(l) * dpr);
+        // l: device pixel from the screen edge; at: device pixel in this surface. KWin puts the
+        // surface origin on the device pixel qRound(start * dpr).
+        const int origin = qRound(start() * dpr);
+        const int corner = qRound((start() + THICKNESS) * dpr);
+        const int length = m_edge == Top ? dev.width() : dev.height();
+        for (int l = (origin + 9) / 10 * 10; l < origin + length; l += 10) {
+            if (l == 0 || (m_edge == Top && l < corner)) continue;   // corner stays empty
+            const int at = l - origin;
+            const int len = qRound(tickLength(l) * dpr);           // length in logical px
             if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, TOPLINE);
             else p.fillRect(dev.width() - len, at, len, 1, TOPLINE);
 
