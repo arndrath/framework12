@@ -13,6 +13,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
 | `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
+| `kwin/` | KWin script + effect: windows make room for the right side, which slides in and out (see `kwin/README.md`) |
 
 ## Install (colour scheme)
 
