@@ -86,6 +86,7 @@ function sideToggled(w, opening) {
 
 function changed(w, oldGeometry) {
     if (w.deleted || w.move || w.resize || !(w.normalWindow || w.dialog) || isRightSide(w)) return;
+    if (w.windowClass.split(" ")[0] === "raster-rulers") return;   // layer-shell, counts as normal
     const old = { x: oldGeometry.x, y: oldGeometry.y, width: oldGeometry.width, height: oldGeometry.height };
     if (Math.abs(old.x - w.x) < EPS && Math.abs(old.y - w.y) < EPS
         && Math.abs(old.width - w.width) < EPS && Math.abs(old.height - w.height) < EPS) return;
