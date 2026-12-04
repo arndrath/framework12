@@ -1,0 +1,6 @@
+{
+    "colorscheme": "raster",
+    "keymenu": false,
+    "statusformatl": "$(filename) $(modified)",
+    "statusformatr": "Ctrl+Q zurück"
+}
