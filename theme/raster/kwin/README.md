@@ -6,7 +6,6 @@ A KWin script and a KWin effect for the Raster desktop (Plasma 6.x, KWin 6.8, Wa
 | --- | --- |
 | `raster/` | KWin script **Raster**: free windows make room for the right side, KRunner stays centred |
 | `rasterslide/` | KWin effect **Raster Slide**: the side slides in and out, windows glide along |
-| `kitty/` | fix for the edge line of the right side (`raster-edge.png` + generator) |
 | `tools/` | `kwin-run.sh` (load a single script for tests), `cursor-probe.js` (Block 2 measurement) |
 | `install.fish` | install / update / remove both packages for the current user |
 
@@ -33,7 +32,7 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
 
 **3. Edge line next to maximised windows.** The window was not covering the side: the side sits in the dock layer, above all normal windows. There were two separate problems:
 
-- **The line was never drawn.** kitty 0.48 draws a background image with layout `clamped` once, at its own size. It does not stretch the edge pixels. The 2×1 `raster-line.png` therefore showed up as one grey dot in the top-left corner, next to every window, not only maximised ones. Fix: `kitty/raster-edge.png` is as large as the panel can get (1200×1920 physical px, portrait included), with a 1 px `#262626` line on the left and at the top, drawn with layout `tiled`.
+- **The line was never drawn.** kitty 0.48 draws a background image with layout `clamped` once, at its own size. It does not stretch the edge pixels. The 2×1 `raster-line.png` therefore showed up as one grey dot in the top-left corner, next to every window, not only maximised ones. Fix: `raster-edge.png` is as large as the panel can get (1200×1920 physical px, portrait included), with a 1 px `#262626` line on the left and at the top, drawn with layout `tiled`.
 
   ```fish
   kitten @ set-background-image --layout tiled ~/.config/kitty/raster-edge.png
@@ -45,7 +44,7 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
   kitten panel --edge=right --columns=627px --layer=top --focus-policy=on-demand --single-instance --instance-group=raster-right --toggle-visibility fish ~/.config/kitty/raster-right.fish
   ```
 
-  These two changes belong in `theme/raster/right-side/` (branch `raster-right`) once both branches are merged.
+  Both fixes live with the right side: `theme/raster/right-side/` on branch `raster-right` (`raster-edge.png`, `make_edge.py`, `raster-right.fish`, README).
 
 **4. KRunner centred** (script). KRunner positions itself in the middle of the free area, so with the side open it sat left of the screen's centre. The script moves it to the screen's centre, snapped to a physical pixel, right under the top bar (top of the maximise area). It does this every time KRunner opens or changes size, and it stays above the side.
 
