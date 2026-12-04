@@ -1,0 +1,10 @@
+{
+    "KPlugin": {
+        "Authors": [
+            { "Name": "Arnd Rath" }
+        ],
+        "Id": "Raster",
+        "License": "CC0-1.0",
+        "Name": "Raster"
+    }
+}
