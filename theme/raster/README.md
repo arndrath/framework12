@@ -1,0 +1,50 @@
+# Raster 🚧 WIP
+
+KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits on off-white paper (`#f4f4f2`), tools live in a black frame. Red (`#d71921`) is the only signal colour, no accent colour.
+
+## Files
+
+| File | What |
+| --- | --- |
+| `Raster.colors` | KDE colour scheme |
+| `wallpaper/` | Dot-grid wallpaper package (16 px spacing, 2.5 px dots, `#262626` on black) + generator script |
+| `kitty/raster.conf`, `kitty/tab_bar.py` | Kitty: Glass TTY, frame colours, grey ANSI palette with red as the only signal; tabs as plain words on a fine line, active one white |
+| `micro/` | micro editor settings + Raster colour scheme |
+| `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
+| `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
+| `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
+
+## Install (colour scheme)
+
+```fish
+mkdir -p ~/.local/share/color-schemes
+cp Raster.colors ~/.local/share/color-schemes/
+```
+
+Then **System Settings → Colors & Themes → Colors → Raster → Apply**, and set **Accent color → From color scheme**.
+
+Remove: pick another scheme, then `rm ~/.local/share/color-schemes/Raster.colors`.
+
+## Install (Plasma Style)
+
+```fish
+cp -r /usr/share/plasma/desktoptheme/default ~/.local/share/plasma/desktoptheme/Raster
+cp plasma-style/metadata.json plasma-style/colors ~/.local/share/plasma/desktoptheme/Raster/
+```
+
+Then **System Settings → Colors & Themes → Plasma Style → Raster**. Remove: pick another style, `rm -r ~/.local/share/plasma/desktoptheme/Raster`.
+
+The SVGs come from KDE's Breeze Plasma Style (LGPL); only the metadata and colours are stored here.
+
+## Install (wallpaper)
+
+```fish
+cp -r wallpaper/Raster ~/.local/share/wallpapers/
+```
+
+Then right-click the desktop → **Desktop and Wallpaper → Raster**, positioning **Scaled and Cropped**. Images are rendered for 1920×1200 at 125 % scaling (landscape + portrait). Other screens: `python3 wallpaper/tools/make_dots.py WIDTH HEIGHT SCALE out.png`.
+
+## Fonts
+
+- [IBM Plex](https://github.com/IBM/plex) Sans / Mono – SIL Open Font License
+- [Glass TTY VT220](https://github.com/svofski/glasstty) by Viacheslav Slavinsky – Unlicense / public domain (window titles, terminal)

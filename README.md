@@ -9,9 +9,9 @@ A collection of customizations for my **Framework Laptop 12** running **Fedora K
 | Folder | What |
 | --- | --- |
 | [`tux-animation/`](tux-animation/) | Tux walk cycle, drawn in Krita (12 frames) |
+| [`theme/raster/`](theme/raster/) | KDE theme „Raster“ *(WIP, colour scheme so far)* |
 
 ![Tux walk cycle – rough pass](tux-animation/TuxWalk_rough.gif)
-| `theme/` | KDE theme *(coming soon)* |
 
 ### tux-animation
 
