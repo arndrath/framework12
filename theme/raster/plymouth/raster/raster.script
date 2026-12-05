@@ -5,8 +5,8 @@
 # the same every 60°, so 24 frames 2.5° apart cover every angle.
 #
 # Disk password (if asked): the gear eases to rest, one quiet line, the password as 2×2 dot
-# blocks. After Enter it winds up to the left and turns to the jam point; if the prompt comes
-# back (wrong), it goes red there for a moment, then back to rest. Otherwise it turns on.
+# blocks. After Enter it waits still. If the prompt comes back (wrong), it turns red for a
+# moment without moving. Otherwise it winds up a little to the left and turns on.
 #
 # Shutdown / reboot: old-TV switch-off: the picture squeezes to a bright line, the line to a dot,
 # the dot fades.
@@ -118,8 +118,9 @@ fun hide_blocks() {
 #---------------------------------------- state -------------------------------------------------
 # spin: turning while the system starts
 # rest: easing to rest for the password, then still
-# check: wind up and turn to the jam point after Enter, waiting for the answer
-# jam: wrong password: red at the jam point, then back to rest
+# check: still after Enter, waiting for the answer
+# go_on: no new prompt came, so it was right: wind up, then turn on
+# jam: wrong password: red for a moment, still
 # off: shutdown effect
 t = 0;                 # seconds since start
 state = "spin";
@@ -128,7 +129,7 @@ state_t = 0;           # time the state began
 from_angle = 0;
 SPEED = 50;            # degrees per second (one tooth in 1.2 s)
 WIND = -12.6;          # wind-up to the left
-JAM = 7.5;             # where a wrong turn gets stuck
+WAIT = 2.5;            # no new prompt within this long after Enter = the password was right
 mode = Plymouth.GetMode();
 if (mode == "shutdown" || mode == "reboot") state = "off";
 
@@ -211,24 +212,22 @@ fun refresh() {
     if (u >= 0.6) global.angle = target - Math.Int(target / 60) * 60;
     show_gear(global.angle, 0);
   } else if (global.state == "check") {
+    show_gear(0, 0);
+    if (u > WAIT) go("go_on");
+  } else if (global.state == "go_on") {
+    # wind up 0.25 s, then speed up to the normal turn in 0.5 s
     if (u < 0.25) global.angle = WIND * (1 - (1 - u / 0.25) * (1 - u / 0.25) * (1 - u / 0.25));
-    else if (u < 0.45) { x = (u - 0.25) / 0.2; global.angle = WIND + (JAM - WIND) * x * x * x; }
-    else global.angle = JAM;
+    else global.angle = WIND + SPEED * (u - 0.25) * (u - 0.25);
     show_gear(global.angle, 0);
-    if (global.pending_fail && u >= 0.45) { global.pending_fail = 0; start_jam(); }
-    else if (u > 4) go("spin");                # no new prompt: it was right, turn on
+    if (u >= 0.75) go("spin");
   } else if (global.state == "jam") {
-    if (u < 0.8) show_gear(JAM, 1);
+    if (u < 0.8) show_gear(0, 1);
     else {
-      if (global.blocks_red) { global.blocks_red = 0; global.bullets = global.typed; }
-      global.angle = JAM * (1 - ease((u - 0.8) / 0.35));
-      show_gear(global.angle, 0);
-      if (u >= 1.15) {
-        global.angle = 0;
-        global.blocks_red = 0;
-        global.bullets = global.typed;     # what was typed since the new prompt (usually 0)
-        go("rest");
-      }
+      show_gear(0, 0);
+      global.blocks_red = 0;
+      global.bullets = global.typed;   # what was typed since the new prompt (usually 0)
+      global.angle = 0;
+      go("rest");
     }
   }
 
@@ -241,15 +240,13 @@ Plymouth.SetRefreshFunction(refresh);
 #---------------------------------------- password ----------------------------------------------
 prompting = 0;
 submitted = 0;
-pending_fail = 0;
 typed = 0;
 last_bullets = 0;
 
 fun start_jam() {
   global.blocks_red = 1;
   global.bullets = global.last_bullets;   # the wrong password's blocks, red
-  global.typed = 0;
-  global.angle = JAM;
+  global.angle = 0;
   go("jam");
   set_line("Falsches Passwort", 1);
   global.prompting = 1;
@@ -258,18 +255,14 @@ fun start_jam() {
 fun display_password(prompt, n) {
   if (global.state == "off") return;
   if (global.submitted) {
-    # the prompt came back: the last password was wrong. Jam once the turn reaches the jam
-    # point (a quick answer must not skip the wind-up).
+    # the prompt came back: the last password was wrong
     global.submitted = 0;
     global.typed = n;
-    if (global.state == "check" && global.t - global.state_t < 0.45) global.pending_fail = 1;
-    else start_jam();
+    start_jam();
     return;
   }
-  if (global.pending_fail) { global.typed = n; return; }
   if (global.state == "jam") {
     global.typed = n;
-    if (global.blocks_red == 0) global.bullets = n;
     return;
   }
   if (!global.prompting) {
@@ -283,7 +276,7 @@ fun display_password(prompt, n) {
 }
 
 fun display_normal() {
-  if (global.pending_fail || global.state == "jam") return;
+  if (global.state == "jam") return;
   if (global.prompting) {
     global.prompting = 0;
     hide_blocks();
