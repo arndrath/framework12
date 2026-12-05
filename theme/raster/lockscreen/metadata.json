@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Authors": [ { "Name": "Arnd Rath" } ],
+        "Description": "Raster: lock screen only (vault door). The desktop keeps org.kde.plasma.desktop.",
+        "Icon": "system-lock-screen",
+        "Id": "org.arndrath.raster",
+        "License": "GPL-2.0+",
+        "Name": "Raster",
+        "Version": "1"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-APIVersion": "2"
+}
