@@ -11,7 +11,6 @@ Below it one quiet line (time · date, or a message) and the password as lit 2×
   rest and one red line appears. No shaking.
 - Correct (password or finger): the turn goes on (half a revolution) and the bolts slide in
   (≈ 1 s), then the screen unlocks.
-- No snow and no twinkle on the lock screen: at rest nothing moves and it costs no CPU.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
