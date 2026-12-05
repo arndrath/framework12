@@ -1,13 +1,16 @@
 # Raster lock screen: the vault door
 
-Dot grid on black (exactly the `frame` grid of `wallpaper/tools/make_dots.py`: 20 device px at 125 %,
-from the screen edge), the gear as a vault door with a dial, below it one quiet line (time · date,
-or a message) and the password as lit 2×2 dot blocks.
+The whole screen is the vault door: dot grid on black (exactly the `frame` grid of
+`wallpaper/tools/make_dots.py`: 20 device px at 125 %, from the screen edge), rivets along the edge,
+a pull handle and two bolts on the left, the gear in the middle as the wheel (four spokes, hub).
+Below it one quiet line (time · date, or a message) and the password as lit 2×2 dot blocks.
 
-- Typing turns the dial left / right, deleting turns it back.
-- Fingerprint (runs next to the password): the dial makes one turn, then the door opens.
-- Correct: the gear turns half a revolution, then the screen unlocks.
-- Wrong: marks, pointer, knob and blocks turn red, the gear shakes, then one red line.
+- Typing turns the wheel left / right, deleting turns it back.
+- Fingerprint (runs next to the password): the wheel makes one quick turn, then the door opens.
+- Correct: the wheel turns half a revolution, the bolts slide in, the door slides off to the right
+  (≈ 1.7 s), then the screen unlocks. Behind the door is black: while locked, KWin shows nothing
+  but the lock screen, so the desktop appears only after unlocking.
+- Wrong: spokes, hub and blocks turn red, the gear shakes, then one red line.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
@@ -44,7 +47,7 @@ Package: `~/.local/share/plasma/shells/org.arndrath.raster/` with only `contents
 env QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1.25 /usr/lib64/qt6/bin/qml preview/Preview.qml -- /tmp/raster
 ```
 
-Writes `1-rest.png` … `5-opening.png` (no authentication involved).
+Writes `1-rest.png` … `7-sliding.png` (no authentication involved).
 
 ## Security
 

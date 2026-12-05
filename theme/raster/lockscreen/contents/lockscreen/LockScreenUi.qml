@@ -350,6 +350,7 @@ Item {
     }
 
     Text {
+        transform: Translate { x: frame.doorOffset }   // moves with the door
         id: line
         // Glass TTY is pixel sharp at 20 device pixels; centred between two dot rows.
         readonly property int devH: 20
@@ -369,6 +370,7 @@ Item {
 
     // ---- password blocks: 2×2 dots per letter, 1 dot gap, centred ---------------------------
     PasswordDots {
+        transform: Translate { x: frame.doorOffset }   // moves with the door
         frame: frame
         row: frame.cy + frame.radius + 5
         count: ui.shownCount
@@ -388,6 +390,7 @@ Item {
     }
 
     EdgeLabel {
+        transform: Translate { x: frame.doorOffset }   // moves with the door
         id: vkLabel
         visible: Keyboards.KWinVirtualKeyboard.available
                  && (Kirigami.Settings.tabletMode || ui.touchSeen)
@@ -412,6 +415,7 @@ Item {
     }
 
     EdgeLabel {
+        transform: Translate { x: frame.doorOffset }   // moves with the door
         id: layoutLabel
         visible: layoutSwitcher.hasMultipleKeyboardLayouts
         text: layoutSwitcher.layoutNames.shortName
