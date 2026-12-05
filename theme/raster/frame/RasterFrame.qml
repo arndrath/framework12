@@ -26,7 +26,7 @@ Item {
     id: frame
 
     // ---- inputs ----------------------------------------------------------------------------
-    /*! Letters typed: turns the wheel, alternating left/right. */
+    /*! Letters typed (no longer moves the wheel; kept for compatibility). */
     property int dialCount: 0
     /*! No twinkle, no snow, no animation: states change at once. */
     property bool reducedMotion: false
@@ -52,9 +52,9 @@ Item {
     /*! Override for the gear row, e.g. above the on-screen keyboard; -1 = default. */
     property int centerRow: -1
     readonly property int radius: 15
-    /*! Error shake: horizontal offset in dots (also for the password blocks). */
+    /*! Unused (no more shaking), always 0; kept for compatibility. */
     property int shakeOffset: 0
-    /*! Red phase of an error (0.45 s). */
+    /*! Whole error sequence (1.35 s): input is read-only meanwhile. */
     property bool errorActive: false
     /*! Opening: the gear turns half a revolution, bolts in, door slides right. */
     readonly property bool opening: doneStart >= 0
@@ -67,12 +67,11 @@ Item {
     /*! Horizontal door position in logical pixels, snapped to device pixels. */
     readonly property real doorOffset: Math.round(slide * deviceWidth) / dpr
 
-    // Opening timeline (seconds after open()).
-    readonly property real tTurn: 1.1      // wheel half a revolution
-    readonly property real tBolts: .8      // bolts start sliding in …
-    readonly property real dBolts: .3      // … for this long
-    readonly property real tSlide: 1.1     // door starts sliding …
-    readonly property real dSlide: .6      // … for this long
+    // Opening timeline (seconds after open()), see wheelAngle().
+    readonly property real tBolts: .5      // bolts start sliding in …
+    readonly property real dBolts: .25     // … for this long
+    readonly property real tSlide: .6      // door starts sliding while the wheel turns …
+    readonly property real dSlide: .85     // … for this long
 
     signal opened()
 
@@ -104,7 +103,7 @@ Item {
 
     // ---- state -----------------------------------------------------------------------------
     readonly property real tau: Math.PI * 2
-    property real phi: 0                 // wheel angle, follows dialTarget
+    property real phi: 0                 // wheel angle, see wheelAngle()
     property real errStart: -1
     property real fpStart: -1
     property real doneStart: -1
@@ -113,107 +112,99 @@ Item {
     function now() { return Date.now() / 1000; }
     function ez(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
 
-    function dialTarget() {
-        let t = 0;
-        for (let k = 0; k < dialCount; k++) {
-            t += (k % 2 ? -1 : 1) * (.55 + .22 * (k % 3));
+    // Wheel motion (radians, positive = clockwise). Typing does not move the wheel.
+    // Both outcomes start the same: wind up a little to the left, then turn right.
+    //  wrong:   the turn stops just past the start („jams“), red, then back to rest.
+    //  correct: the turn goes on (half a revolution), bolts slide in, door slides right.
+    readonly property real windUp: -.22    // anticipation to the left
+    readonly property real jamAt: .14      // where a wrong turn gets stuck
+    readonly property real tWind: .25
+    readonly property real tJam: .45
+    readonly property real tTurn: 1.45     // correct: wheel done, door gone
+    /*! Red: the wheel is stuck (wrong password or finger). */
+    property bool jammed: false
+
+    function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+    function easeIn(x) { return x * x * x; }
+
+    function wheelAngle(e) {
+        if (reducedMotion) return 0;
+        if (doneStart >= 0) {
+            const u = e - doneStart;
+            if (u < tWind) return windUp * easeOut(u / tWind);
+            return windUp + (Math.PI - windUp) * ez(Math.min(1, (u - tWind) / (tTurn - tWind)));
         }
-        if (fpStart >= 0) {
-            t += ez(Math.min(1, (now() - fpStart) / .6)) * tau;
+        if (errStart >= 0) {
+            const u = e - errStart;
+            if (u < tWind) return windUp * easeOut(u / tWind);
+            if (u < tJam) return windUp + (jamAt - windUp) * easeIn((u - tWind) / (tJam - tWind));
+            if (u < tJam + .08) return jamAt - .03 * Math.sin(Math.PI * (u - tJam) / .08); // small knock back
+            if (u < 1.0) return jamAt;
+            if (u < 1.35) return jamAt * (1 - ez((u - 1.0) / .35));
+            return 0;
         }
-        return t;
+        return 0;
     }
 
-    /*! Wrong password or finger: red, shake 0.45 s. */
+    /*! Wrong password or finger: wind up, turn, jam red, back to rest (1.35 s). */
     function fail() {
         errStart = now();
         errorActive = true;
+        jammed = reducedMotion;
         kick();
     }
-    /*! Recognised finger: one quick turn of the wheel (0.6 s), then open. */
-    function fingerprintOpen() {
-        if (reducedMotion) { open(); return; }
-        fpStart = now();
-        kick();
-    }
-    /*! Correct: wheel half a revolution, bolts in, door slides right, then opened(). */
+    /*! Recognised finger: same as the password. */
+    function fingerprintOpen() { open(); }
+    /*! Correct: wind up, turn on, bolts in, door slides right, then opened(). */
     function open() {
         if (reducedMotion) { doneStart = now() - 10; boltsIn = 1; gear.requestPaint(); opened(); return; }
         doneStart = now();
         kick();
     }
-    /*! Back to rest (e.g. after a failed unlock that already opened? never; for tests). */
+    /*! Back to rest (for tests). */
     function reset() {
-        errStart = -1; fpStart = -1; doneStart = -1; errorActive = false; shakeOffset = 0;
-        boltsIn = 0; slide = 0;
-        phi = dialTarget(); gear.requestPaint();
+        errStart = -1; fpStart = -1; doneStart = -1; errorActive = false; jammed = false;
+        boltsIn = 0; slide = 0; phi = 0; gear.requestPaint();
     }
 
     function kick() { animating = true; }
 
-    onDialCountChanged: { if (reducedMotion) { phi = dialTarget(); gear.requestPaint(); } else kick(); }
-    onReducedMotionChanged: { phi = dialTarget(); gear.requestPaint(); }
 
-    property real lastTick: 0
     function tick() {
         const e = now();
-        const dt = lastTick > 0 ? Math.min(.1, e - lastTick) : 1 / 60;
-        lastTick = e;
         let busy = false;
 
-        // error
+        // error: wind up, jam (red from the jam), back to rest
         if (errStart >= 0) {
             const u = e - errStart;
-            if (u < .45) {
-                shakeOffset = reducedMotion ? 0 : Math.round(Math.sin(u * 44) * 1.4);
+            if (!reducedMotion) jammed = u >= tJam && u < 1.15;
+            if (u < 1.35) {
                 busy = true;
             } else {
-                shakeOffset = 0;
                 errorActive = false;
+                jammed = false;
                 errStart = -1;
             }
         }
 
-        // fingerprint turn, then open
-        if (fpStart >= 0) {
-            if (e - fpStart < .6) {
-                busy = true;
-            } else if (doneStart < 0) {
-                doneStart = e;
-            }
-        }
-
-        // dial follows its target (0.18 per frame at 60 Hz)
-        const tgt = dialTarget();
-        if (reducedMotion) {
-            phi = tgt;
-        } else {
-            phi += (tgt - phi) * (1 - Math.pow(1 - .18, dt * 60));
-            if (Math.abs(tgt - phi) > .002) busy = true; else phi = tgt;
-        }
-
-        // open: wheel, bolts, slide
+        // open: the turn goes on, bolts slide in while it passes the jam point, door slides along
         if (doneStart >= 0) {
             const u = e - doneStart;
             const b = Math.min(1, Math.max(0, (u - tBolts) / dBolts));
             if (b !== boltsIn) boltsIn = b;
             slide = ez(Math.min(1, Math.max(0, (u - tSlide) / dSlide)));
-            if (u < tSlide + dSlide) {
-                busy = true;
-            } else if (animating) {
-                gear.requestPaint();
-                animating = false;
-                lastTick = 0;
-                opened();
-                return;
-            }
+            if (u < tTurn) busy = true;
         }
 
+        phi = wheelAngle(e);
         gear.requestPaint();
-        if (!busy) {
+
+        if (doneStart >= 0 && !busy) {
             animating = false;
-            lastTick = 0;
+            opened();
+            return;
         }
+        if (!busy) animating = false;
     }
 
     FrameAnimation {
@@ -432,9 +423,8 @@ Item {
             const F = frame, N = 6, R = F.radius, TAU = F.tau;
             const th = R * .14, body = R - th, ri = F.ri, c0 = 1 - .5, sw = .02 + .6 * .48;
             const e = F.now(), LR = F.litRadius, r0 = F.r0;
-            const er = F.errorActive, sh = F.shakeOffset;
-            const turnOpen = F.doneStart >= 0 ? F.ez(Math.min(1, (e - F.doneStart) / F.tTurn)) * Math.PI : 0;
-            const rot = F.phi + turnOpen;
+            const er = F.jammed, sh = 0;
+            const rot = F.phi;
             const cells = new Map();   // later set() wins, like the configurator
             const set = (x, y, color, r) => { cells.set(x * 4096 + y, [x, y, color, r]); };
 
@@ -489,5 +479,5 @@ Item {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
-    Component.onCompleted: { phi = dialTarget(); gear.requestPaint(); }
+    Component.onCompleted: gear.requestPaint()
 }

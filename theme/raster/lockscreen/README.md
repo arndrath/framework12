@@ -5,17 +5,19 @@ The whole screen is the vault door: dot grid on black (exactly the `frame` grid 
 a pull handle and two bolts on the left, the gear in the middle as the wheel (four spokes, hub).
 Below it one quiet line (time · date, or a message) and the password as lit 2×2 dot blocks.
 
-- Typing turns the wheel left / right, deleting turns it back.
-- Fingerprint (runs next to the password): the wheel makes one quick turn, then the door opens.
-- Correct: the wheel turns half a revolution, the bolts slide in, the door slides off to the right
-  (≈ 1.7 s), then the screen unlocks. Behind the door is black: while locked, KWin shows nothing
-  but the lock screen, so the desktop appears only after unlocking.
-- Wrong: spokes, hub and blocks turn red, the gear shakes, then one red line.
+- Typing does not move the wheel; only the password blocks grow.
+- Both outcomes start alike: the wheel winds up a little to the left, then turns right.
+- Wrong: it gets stuck just past its start, spokes, hub and blocks turn red, then it goes back to
+  rest and one red line appears. No shaking.
+- Correct (password or finger): the turn goes on (half a revolution), the bolts slide in and the
+  door slides off to the right while the wheel turns (≈ 1.5 s), then the screen unlocks. Behind the
+  door is black: while locked, KWin shows nothing but the lock screen, so the desktop appears only
+  after unlocking.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
-- No snow on the lock screen (only the twinkle).
-- Reduced motion (animation speed „Instant“): no twinkle, states change at once.
+- No snow and no twinkle on the lock screen: at rest nothing moves and it costs no CPU.
+- Reduced motion (animation speed „Instant“): no motion, wrong = red at once, correct = unlock at once.
 
 ## Install
 

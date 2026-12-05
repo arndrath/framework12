@@ -178,7 +178,8 @@ Item {
         id: frame
         anchors.fill: parent
         reducedMotion: ui.reducedMotion
-        snow: false                 // no snow on the vault door, only twinkle
+        snow: false                 // no snow on the vault door
+        ambient: false              // no twinkle either: a still lock screen costs no CPU
         dialCount: ui.shownCount
         centerRow: ui.keyboardCenterRow
     }
