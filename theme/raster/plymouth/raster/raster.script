@@ -1,0 +1,306 @@
+# Raster: Plymouth theme for boot and shutdown.
+#
+# Dot grid on black, the gear (no spokes) turns while the system starts. Same grid and gear as
+# the lock screen; all images come from tools/make_frames.py for this screen size. The gear looks
+# the same every 60°, so 24 frames 2.5° apart cover every angle.
+#
+# Disk password (if asked): the gear eases to rest, one quiet line, the password as 2×2 dot
+# blocks. After Enter it waits still. If the prompt comes back (wrong), it turns red for a
+# moment without moving. Otherwise it winds up a little to the left and turns on.
+#
+# Shutdown / reboot: old-TV switch-off: the picture squeezes to a bright line, the line to a dot,
+# the dot fades.
+#
+# SPDX-FileCopyrightText: 2026 Arnd Rath
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+#---------------------------------------- geometry ----------------------------------------------
+X0 = Window.GetX();
+Y0 = Window.GetY();
+W = Window.GetWidth();
+H = Window.GetHeight();
+
+block_image = Image("block.png");
+STEP = block_image.GetWidth() / 2;             # grid step in pixels (20 at 125 %)
+COLS = Math.Int((W + STEP - 1) / STEP);
+ROWS = Math.Int((H + STEP - 1) / STEP);
+CX = Math.Int(COLS / 2);
+CY = Math.Int(ROWS / 2) - 3;
+R = 15;
+PAD = R + 2;
+FPS = 50;                                      # Plymouth calls refresh 50 times a second
+
+#---------------------------------------- picture -----------------------------------------------
+bg.image = Image("background.png");
+bg.sprite = Sprite(bg.image);
+bg.sprite.SetPosition(X0, Y0, 0);
+
+for (i = 0; i < 24; i++) {
+  if (i < 10) gear.frames[i] = Image("gear-0" + i + ".png");
+  else gear.frames[i] = Image("gear-" + i + ".png");
+}
+gear.red = Image("gear-red.png");
+gear.x = X0 + Math.Int((CX - PAD) * STEP);
+gear.y = Y0 + Math.Int((CY - PAD) * STEP);
+gear.sprite = Sprite(gear.frames[0]);
+gear.sprite.SetPosition(gear.x, gear.y, 1);
+gear.shown = 0;
+
+fun show_gear(degrees, red) {
+  if (red) {
+    if (global.gear.shown != -1) { global.gear.sprite.SetImage(global.gear.red); global.gear.shown = -1; }
+    return;
+  }
+  a = degrees - Math.Int(degrees / 60) * 60;
+  if (a < 0) a += 60;
+  k = Math.Int(a / 2.5 + 0.5);
+  if (k >= 24) k = 0;
+  if (k != global.gear.shown) { global.gear.sprite.SetImage(global.gear.frames[k]); global.gear.shown = k; }
+}
+
+#---------------------------------------- the line (prompt, messages) ---------------------------
+line.sprite = Sprite();
+line.sprite.SetZ(2);
+line.text = "";
+
+fun set_line(text, red) {
+  if (text == global.line.text && red == global.line.red) return;
+  global.line.text = text;
+  global.line.red = red;
+  if (red) img = Image.Text(text, 0.843, 0.098, 0.129);
+  else img = Image.Text(text, 0.541, 0.541, 0.541);
+  global.line.sprite.SetImage(img);
+  global.line.sprite.SetX(X0 + Math.Int((W - img.GetWidth()) / 2));
+  global.line.sprite.SetY(Y0 + Math.Int((CY + R + 2.5) * STEP - img.GetHeight() / 2));
+}
+
+#---------------------------------------- password blocks ---------------------------------------
+cursor_image = Image("cursor.png");
+red_block_image = Image("block-red.png");
+PROW = CY + R + 5;
+blocks.count = 0;      # sprites made so far
+bullets = 0;           # letters typed
+blocks_red = 0;
+
+fun draw_blocks(n, cursor_on, red) {
+  bw = 2;
+  if (n > 0) bw = n * 3 - 1;
+  bx = Math.Int((COLS - bw) / 2);
+  total = Math.Max(n, 1);
+  while (global.blocks.count < total) {
+    global.blocks.sprite[global.blocks.count] = Sprite();
+    global.blocks.sprite[global.blocks.count].SetZ(2);
+    global.blocks.count++;
+  }
+  for (k = 0; k < global.blocks.count; k++) {
+    s = global.blocks.sprite[k];
+    if (n == 0 && k == 0) {
+      s.SetImage(cursor_image);
+      s.SetPosition(X0 + bx * STEP - STEP / 2, Y0 + PROW * STEP - STEP / 2, 2);
+      if (cursor_on) s.SetOpacity(1); else s.SetOpacity(0);
+    } else if (k < n) {
+      if (red) s.SetImage(red_block_image); else s.SetImage(block_image);
+      s.SetPosition(X0 + (bx + 3 * k) * STEP - STEP / 2, Y0 + PROW * STEP - STEP / 2, 2);
+      s.SetOpacity(1);
+    } else {
+      s.SetOpacity(0);
+    }
+  }
+}
+
+fun hide_blocks() {
+  for (k = 0; k < global.blocks.count; k++) global.blocks.sprite[k].SetOpacity(0);
+}
+
+#---------------------------------------- state -------------------------------------------------
+# spin: turning while the system starts
+# rest: easing to rest for the password, then still
+# check: still after Enter, waiting for the answer
+# go_on: no new prompt came, so it was right: wind up, then turn on
+# jam: wrong password: red for a moment, still
+# off: shutdown effect
+t = 0;                 # seconds since start
+state = "spin";
+angle = 0;             # degrees
+state_t = 0;           # time the state began
+from_angle = 0;
+SPEED = 50;            # degrees per second (one tooth in 1.2 s)
+WIND = -12.6;          # wind-up to the left
+WAIT = 2.5;            # no new prompt within this long after Enter = the password was right
+mode = Plymouth.GetMode();
+if (mode == "shutdown" || mode == "reboot") state = "off";
+
+fun ease(x) {          # ease in-out (cubic)
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  if (x < 0.5) return 4 * x * x * x;
+  y = -2 * x + 2;
+  return 1 - y * y * y / 2;
+}
+
+fun go(s) {
+  global.state = s;
+  global.state_t = global.t;
+  global.from_angle = global.angle;
+}
+
+#---------------------------------------- shutdown: old-TV switch-off ---------------------------
+white = Image("white.png");
+tv.sprite = Sprite();
+tv.sprite.SetZ(5);
+tv.done = 0;
+
+fun tv_off(u) {
+  # 0–0.3 s still, 0.3–0.55 squeeze to a line, 0.55–0.75 line to a dot, 0.75–1.6 dot fades
+  if (u < 0.3) return;
+  midy = Y0 + H / 2;
+  if (u < 0.55) {
+    f = 1 - ease((u - 0.3) / 0.25);
+    h = Math.Max(2, Math.Int(H * f));
+    global.bg.sprite.SetImage(global.bg.image.Scale(W, h));
+    global.bg.sprite.SetY(Math.Int(midy - h / 2));
+    gh = Math.Max(1, Math.Int(global.gear.frames[0].GetHeight() * f));
+    global.gear.sprite.SetImage(global.gear.frames[0].Scale(global.gear.frames[0].GetWidth(), gh));
+    global.gear.sprite.SetY(Math.Int(midy + (global.gear.y - midy) * f));
+    global.tv.sprite.SetImage(white.Scale(W, h));
+    global.tv.sprite.SetPosition(X0, Math.Int(midy - h / 2), 5);
+    global.tv.sprite.SetOpacity((1 - f) * 0.9);
+    return;
+  }
+  global.bg.sprite.SetOpacity(0);
+  global.gear.sprite.SetOpacity(0);
+  hide_blocks();
+  global.line.sprite.SetOpacity(0);
+  if (u < 0.75) {
+    g = 1 - ease((u - 0.55) / 0.2);
+    w = Math.Max(4, Math.Int(W * g));
+    global.tv.sprite.SetImage(white.Scale(w, 3));
+    global.tv.sprite.SetPosition(X0 + Math.Int((W - w) / 2), Math.Int(midy - 1), 5);
+    global.tv.sprite.SetOpacity(1);
+    return;
+  }
+  if (u < 1.6) {
+    if (!global.tv.dot) {
+      global.tv.sprite.SetImage(white.Scale(4, 4));
+      global.tv.sprite.SetPosition(X0 + Math.Int(W / 2 - 2), Math.Int(midy - 2), 5);
+      global.tv.dot = 1;
+    }
+    global.tv.sprite.SetOpacity(1 - (u - 0.75) / 0.85);
+    return;
+  }
+  if (!global.tv.done) { global.tv.sprite.SetOpacity(0); global.tv.done = 1; }
+}
+
+#---------------------------------------- refresh -----------------------------------------------
+fun refresh() {
+  global.t += 1 / FPS;
+  u = global.t - global.state_t;
+
+  if (global.state == "off") { tv_off(global.t); return; }
+
+  if (global.state == "spin") {
+    global.angle += SPEED / FPS;
+    show_gear(global.angle, 0);
+  } else if (global.state == "rest") {
+    # ease forward to the next tooth (rest = a multiple of 60°), 0.6 s
+    target = Math.Int(global.from_angle / 60) * 60 + 60;
+    if (global.from_angle - Math.Int(global.from_angle / 60) * 60 < 0.01) target = global.from_angle;
+    global.angle = global.from_angle + (target - global.from_angle) * ease(u / 0.6);
+    if (u >= 0.6) global.angle = target - Math.Int(target / 60) * 60;
+    show_gear(global.angle, 0);
+  } else if (global.state == "check") {
+    show_gear(0, 0);
+    if (u > WAIT) go("go_on");
+  } else if (global.state == "go_on") {
+    # wind up 0.25 s, then speed up to the normal turn in 0.5 s
+    if (u < 0.25) global.angle = WIND * (1 - (1 - u / 0.25) * (1 - u / 0.25) * (1 - u / 0.25));
+    else global.angle = WIND + SPEED * (u - 0.25) * (u - 0.25);
+    show_gear(global.angle, 0);
+    if (u >= 0.75) go("spin");
+  } else if (global.state == "jam") {
+    if (u < 0.8) show_gear(0, 1);
+    else {
+      show_gear(0, 0);
+      global.blocks_red = 0;
+      global.bullets = global.typed;   # what was typed since the new prompt (usually 0)
+      global.angle = 0;
+      go("rest");
+    }
+  }
+
+  if (global.prompting) {
+    draw_blocks(global.bullets, Math.Int(global.t * 1.6) % 2 == 0, global.blocks_red);
+  }
+}
+Plymouth.SetRefreshFunction(refresh);
+
+#---------------------------------------- password ----------------------------------------------
+prompting = 0;
+submitted = 0;
+typed = 0;
+last_bullets = 0;
+
+fun start_jam() {
+  global.blocks_red = 1;
+  global.bullets = global.last_bullets;   # the wrong password's blocks, red
+  global.angle = 0;
+  go("jam");
+  set_line("Falsches Passwort", 1);
+  global.prompting = 1;
+}
+
+fun display_password(prompt, n) {
+  if (global.state == "off") return;
+  if (global.submitted) {
+    # the prompt came back: the last password was wrong
+    global.submitted = 0;
+    global.typed = n;
+    start_jam();
+    return;
+  }
+  if (global.state == "jam") {
+    global.typed = n;
+    return;
+  }
+  if (!global.prompting) {
+    global.prompting = 1;
+    go("rest");
+    set_line("Passwort für die Festplatte", 0);
+  }
+  if (n > 0 && global.line.red) set_line("Passwort für die Festplatte", 0);
+  global.bullets = n;
+  global.last_bullets = n;
+}
+
+fun display_normal() {
+  if (global.state == "jam") return;
+  if (global.prompting) {
+    global.prompting = 0;
+    hide_blocks();
+    set_line("", 0);
+    if (global.last_bullets > 0) {
+      global.submitted = 1;
+      global.angle = 0;
+      go("check");
+    } else {
+      go("spin");
+    }
+  }
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password);
+Plymouth.SetDisplayNormalFunction(display_normal);
+
+#---------------------------------------- messages ----------------------------------------------
+fun display_message(text) { if (!global.prompting && global.state != "off") set_line(text, 0); }
+fun hide_message(text) { if (!global.prompting) set_line("", 0); }
+Plymouth.SetDisplayMessageFunction(display_message);
+Plymouth.SetHideMessageFunction(hide_message);
+
+fun system_update(progress) {
+  if (!global.prompting && global.state != "off") set_line("Updates " + Math.Int(progress) + " %", 0);
+}
+Plymouth.SetSystemUpdateFunction(system_update);
