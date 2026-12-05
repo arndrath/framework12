@@ -11,8 +11,8 @@ Below it one quiet line (time · date, or a message) and the password as lit 2×
   rest and one red line appears. No shaking.
 - Correct (password or finger): the turn goes on (half a revolution), the bolts slide in and the
   door slides off to the right while the wheel turns (≈ 1.5 s), then the screen unlocks. Behind the
-  door is black: while locked, KWin shows nothing but the lock screen, so the desktop appears only
-  after unlocking.
+  door is the desktop's paper grid (as `make_dots.py paper`): while locked, KWin shows nothing but
+  the lock screen, so the real desktop appears after unlocking, exactly on that grid.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
