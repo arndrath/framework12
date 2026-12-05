@@ -1,6 +1,6 @@
 /*
     Raster frame: dot grid on black, the whole screen as a vault door (rivets along the edge,
-    two bolts on the left), the gear in the middle as the wheel with four spokes, twinkle, snow.
+    two bolts on the left), the gear in the middle as the wheel with six spokes, twinkle, snow.
     Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
 
     Opening: the wheel winds up, turns half a revolution, the bolts slide in, then opened().
@@ -377,7 +377,7 @@ Item {
 
     // ---- gear as the wheel ---------------------------------------------------------------
     // Gear: N=6 teeth, R=15, tooth height 14 %, tooth width 50 %, rounding 60 %, hole 64 %.
-    // In the hole: four spokes and the hub; everything turns with the wheel.
+    // In the hole: six spokes (one into each tooth) and the hub; everything turns with the wheel.
     readonly property int pad: radius + 4
     readonly property real ri: radius * .64
 
@@ -412,9 +412,9 @@ Item {
                 }
             }
 
-            // spokes: four, one pointing up at rest (three looked like a car badge); coverage by distance
+            // spokes: six, each pointing into a tooth; coverage by distance to the spoke line
             const tc = er ? F.cSig : F.cLit;
-            const sp = [...Array(4).keys()].map(k => rot - Math.PI / 2 + k * TAU / 4);
+            const sp = [...Array(6).keys()].map(k => rot + k * TAU / 6);   // into the teeth   // into the teeth
             const lim = Math.ceil(ri) + 1;
             for (let y = -lim; y <= lim; y++) {
                 for (let x = -lim; x <= lim; x++) {
