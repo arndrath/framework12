@@ -1,0 +1,3 @@
+screen 1920x1200 scale 1.25 step 20.0 cols 96 rows 60
+gear centre dot 48,27; gear image at 620,200 size 700x700
+password row 47 (dot); block image at dot * step - step / 2
