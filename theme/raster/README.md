@@ -15,6 +15,8 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
 | `kwin/` | KWin script + effect: windows make room for the right side, which slides in and out (see `kwin/README.md`) |
 | `rulers/` | Rulers in the frame, top and left, with a pointer mark (see `rulers/README.md`) |
+| `frame/` | `RasterFrame.qml`: dot grid on black, gear as vault door with dial, twinkle, snow – shared by lock screen and login |
+| `lockscreen/` | Lock screen „vault door“ (see `lockscreen/README.md`) |
 
 ## Install (colour scheme)
 
