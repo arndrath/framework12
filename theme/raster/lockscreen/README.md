@@ -7,7 +7,7 @@ Below it one quiet line (time · date, or a message) and the password as lit 2×
 
 - Typing does not move the wheel; only the password blocks grow.
 - Both outcomes start alike: the wheel winds up a little to the left, then turns right.
-- Wrong: it gets stuck just past its start, spokes, hub and blocks turn red, then it goes back to
+- Wrong: it gets stuck just past its start, the whole wheel and the blocks turn red, then it goes back to
   rest and one red line appears. No shaking.
 - Correct (password or finger): the turn goes on (half a revolution) and the bolts slide in
   (≈ 1 s), then the screen unlocks.

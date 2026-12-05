@@ -400,6 +400,8 @@ Item {
             const cells = new Map();   // later set() wins, like the configurator
             const set = (x, y, color, r) => { cells.set(x * 4096 + y, [x, y, color, r]); };
 
+            const tc = er ? F.cSig : F.cLit;   // the whole wheel turns red while stuck
+
             // gear ring with teeth
             for (let y = -R - 1; y <= R + 1; y++) {
                 for (let x = -R - 1; x <= R + 1; x++) {
@@ -408,12 +410,11 @@ Item {
                     const cov = Math.min(body + th * sm - d, d - ri) + .5;
                     if (cov <= 0) continue;
                     const c = Math.min(1, cov);
-                    set(x + sh, y, c > .6 ? F.rgb(F.cLit) : F.mix(F.cLit, F.cBase, c), r0 + (LR - r0) * c);
+                    set(x + sh, y, c > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, c), r0 + (LR - r0) * c);
                 }
             }
 
             // spokes: six, each pointing into a tooth; coverage by distance to the spoke line
-            const tc = er ? F.cSig : F.cLit;
             const sp = [...Array(6).keys()].map(k => rot + k * TAU / 6);   // into the teeth
             const lim = Math.ceil(ri) + 1;
             for (let y = -lim; y <= lim; y++) {
