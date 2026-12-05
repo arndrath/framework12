@@ -62,10 +62,9 @@ Item {
 
     readonly property int shownCount: frame.errorActive ? errorCount : input.text.length
 
-    // message line: one line of text, then the clock again
+    // message line: one line of text, then empty again
     property string message: ""
     property bool messageError: false
-    property string pendingErrorMessage: ""
 
     function showMessage(text, isError, ms) {
         if (!text) return;
@@ -78,9 +77,14 @@ Item {
 
     function fail(text, clear) {
         errorCount = input.text.length;
-        pendingErrorMessage = text;
         if (clear) root.clearPassword();
         frame.fail();
+        showMessage(text, true, 3000);   // red together with the rest of the picture
+    }
+
+    // pam_fprintd: "Failed to match fingerprint" / "Fehler beim Abgleich des Fingerabdrucks"
+    function isFingerMismatch(msg) {
+        return /match|Abgleich|nicht erkannt/i.test(msg);
     }
 
     function submit() {
@@ -115,6 +119,14 @@ Item {
             if (kind != 0) { // non-interactive (fingerprint): reported via onNoninteractiveError
                 return;
             }
+            // kscreenlocker also reports "failed" when its PAM worker drops off D-Bus, e.g.
+            // while the door is already opening, or with no password sent at all. Red is only
+            // for a password the user actually sent and that was turned down.
+            if (ui.unlocking || !ui.passwordSent) {
+                console.warn("raster lockscreen: failure without a pending password ignored");
+                if (!ui.unlocking) authenticator.startAuthenticating();
+                return;
+            }
             ui.passwordSent = false;
             ui.fail(ui.texts.failed, true);
             authenticator.startAuthenticating();
@@ -133,10 +145,17 @@ Item {
             ui.openDoor(byFinger);
         }
 
+        // Fingerprint errors. Red only for a finger that did not match. Errors of the reader or
+        // its PAM worker (e.g. "Not connected to D-Bus server" when fprintd is just starting, or
+        // when a correct password stops the fingerprint worker) are not the user's mistake: the
+        // wheel stays as it is. Nothing from the reader while a password is being checked.
         function onNoninteractiveError(kind, auth) {
-            if (ui.unlocking) return;
-            const text = auth && auth.errorMessage ? auth.errorMessage : ui.texts.fingerFailed;
-            ui.fail(text, false);
+            const msg = auth && auth.errorMessage ? auth.errorMessage : "";
+            if (ui.unlocking || ui.passwordSent || frame.errorActive || !ui.isFingerMismatch(msg)) {
+                console.warn("raster lockscreen: fingerprint error ignored:", msg);
+                return;
+            }
+            ui.fail(ui.texts.fingerFailed, false);
         }
 
         function onInfoMessageChanged() { ui.showMessage(authenticator.infoMessage, false); }
@@ -153,12 +172,6 @@ Item {
 
     Connections {
         target: frame
-        function onErrorActiveChanged() {
-            if (!frame.errorActive && ui.pendingErrorMessage) {
-                ui.showMessage(ui.pendingErrorMessage, true, 3000);
-                ui.pendingErrorMessage = "";
-            }
-        }
         function onOpened() { Qt.quit(); }
     }
 
@@ -326,25 +339,15 @@ Item {
         Component.onCompleted: forceActiveFocus()
     }
 
-    // ---- message line: clock, or one line of message ---------------------------------------
-    property date now: new Date()
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        onTriggered: {
-            const d = new Date();
-            if (d.getMinutes() !== ui.now.getMinutes() || d.getHours() !== ui.now.getHours()) ui.now = d;
-        }
-    }
-
+    // ---- message line: one line of message, else empty (no clock) ----------------------------
     readonly property string lineText: {
         if (message) return message;
         if (lockScreenRoot.uiVisible && capsLockState.locked) return texts.capsLock;
         if (lockScreenRoot.uiVisible && accessibilityStatus.slowKeysEnabled) return texts.slowKeys;
-        return now.toLocaleTimeString(locale, "HH:mm") + " · " + now.toLocaleDateString(locale, "dddd, d. MMMM");
+        return "";
     }
     readonly property color lineColor: {
+        if (frame.jammed) return frame.sig;
         if (message) return messageError ? frame.sig : frame.topink;
         if (lockScreenRoot.uiVisible && (capsLockState.locked || accessibilityStatus.slowKeysEnabled)) return frame.topink;
         return frame.topmuted;
@@ -384,7 +387,7 @@ Item {
         property bool lit: false
         font.family: "IBM Plex Mono"
         font.pixelSize: Math.round(15 / frame.dpr)
-        color: lit ? frame.topink : frame.topquiet
+        color: frame.jammed ? frame.sig : lit ? frame.topink : frame.topquiet
         y: Math.round((frame.rows - 2) * frame.step + .5) / frame.dpr - height / 2
     }
 

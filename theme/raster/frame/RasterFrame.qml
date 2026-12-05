@@ -1,5 +1,5 @@
 /*
-    Raster frame: dot grid on black, the whole screen as a vault door (rivets along the edge,
+    Raster frame: dot grid on black (all red for a moment on a wrong password), the whole screen as a vault door (rivets along the edge,
     two bolts on the left), the gear in the middle as the wheel (no spokes), twinkle, snow.
     Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
 
@@ -79,6 +79,11 @@ Item {
     readonly property var cBase: [0x26, 0x26, 0x26]
     readonly property var cLit: [0xf2, 0xf2, 0xf2]
     readonly property var cSig: [0xd7, 0x19, 0x21]
+    readonly property var cSigBase: [0x3d, 0x08, 0x0b]   // grid dot while red (topline's weight)
+
+    // While red (wrong password or finger) the whole picture turns red, not only the wheel.
+    readonly property var cLitNow: jammed ? cSig : cLit
+    readonly property var cBaseNow: jammed ? cSigBase : cBase
 
     /*! Colour a at share t over b. */
     function mix(a, b, t) {
@@ -205,7 +210,7 @@ Item {
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
-            ctx.fillStyle = frame.topline;
+            ctx.fillStyle = frame.rgb(frame.cBaseNow);
             const r = frame.r0 / frame.dpr;
             for (let j = 0; j < frame.rows; j++) {
                 ctx.beginPath();
@@ -223,6 +228,7 @@ Item {
         Connections {
             target: frame
             function onDprChanged() { grid.requestPaint(); }
+            function onJammedChanged() { grid.requestPaint(); }
         }
     }
 
@@ -255,13 +261,13 @@ Item {
                 for (let j = by; j <= by + 1; j++) {
                     for (let i = 0; i < 5; i++) {
                         mark(i, j);
-                        if (i >= k) dot(i, j, F.mix(F.cLit, F.cBase, .85), LR);
+                        if (i >= k) dot(i, j, F.mix(F.cLitNow, F.cBaseNow, .85), LR);
                     }
                 }
             }
 
             // rivets
-            const rivet = F.mix(F.cLit, F.cBase, .4);
+            const rivet = F.mix(F.cLitNow, F.cBaseNow, .4);
             const last = { x: F.cols - 2, y: F.rows - 2 };
             for (let i = 1; i <= last.x; i += 4) {
                 for (const j of [1, last.y]) if (!busy.has(i * 4096 + j)) dot(i, j, rivet, LR);
@@ -277,6 +283,7 @@ Item {
             function onDprChanged() { fittingsCanvas.requestPaint(); }
             function onBoltsInChanged() { fittingsCanvas.requestPaint(); }
             function onCyChanged() { fittingsCanvas.requestPaint(); }
+            function onJammedChanged() { fittingsCanvas.requestPaint(); }
         }
     }
 
@@ -297,7 +304,7 @@ Item {
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
-            ctx.fillStyle = frame.topink;
+            ctx.fillStyle = frame.jammed ? frame.sig : frame.topink;
             ctx.beginPath();
             ctx.arc((half + .5) / frame.dpr, (half + .5) / frame.dpr, rMax / frame.dpr, 0, frame.tau);
             ctx.fill();
@@ -305,6 +312,7 @@ Item {
         Connections {
             target: frame
             function onDprChanged() { requestPaint(); }
+            function onJammedChanged() { requestPaint(); }
         }
     }
 
@@ -397,7 +405,7 @@ Item {
                     const cov = Math.min(body + th * sm - d, d - ri) + .5;
                     if (cov <= 0) continue;
                     const c = Math.min(1, cov);
-                    set(x + sh, y, c > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, c), r0 + (LR - r0) * c);
+                    set(x + sh, y, c > .6 ? F.rgb(tc) : F.mix(tc, F.cBaseNow, c), r0 + (LR - r0) * c);
                 }
             }
 
