@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Raster
+Description=Dot grid on black, the gear turns while the system starts; old-TV switch-off on shutdown.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/raster
+ScriptFile=/usr/share/plymouth/themes/raster/raster.script
