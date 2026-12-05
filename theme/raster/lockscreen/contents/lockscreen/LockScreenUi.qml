@@ -178,6 +178,7 @@ Item {
         id: frame
         anchors.fill: parent
         reducedMotion: ui.reducedMotion
+        snow: false                 // no snow on the vault door, only twinkle
         dialCount: ui.shownCount
         centerRow: ui.keyboardCenterRow
     }
