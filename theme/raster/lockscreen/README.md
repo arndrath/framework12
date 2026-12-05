@@ -11,7 +11,8 @@ or a message) and the password as lit 2×2 dot blocks.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
-- Reduced motion (animation speed „Instant“): no twinkle, no snow, states change at once.
+- No snow on the lock screen (only the twinkle).
+- Reduced motion (animation speed „Instant“): no twinkle, states change at once.
 
 ## Install
 

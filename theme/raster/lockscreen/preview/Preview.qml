@@ -23,7 +23,7 @@ Window {
                           + new Date().toLocaleDateString(Qt.locale("de_DE"), "dddd, d. MMMM")
     property color lineColor: frame.topmuted
 
-    RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count }
+    RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count; snow: false }
     Text {
         font.family: "Glass TTY VT220"; font.pixelSize: Math.round(20 / frame.dpr)
         renderType: Text.NativeRendering; color: win.lineColor; text: win.line
