@@ -53,7 +53,7 @@ Item {
     readonly property int radius: 15
     /*! Unused (no more shaking), always 0; kept for compatibility. */
     property int shakeOffset: 0
-    /*! Whole error sequence (1.35 s): input is read-only meanwhile. */
+    /*! Error phase (0.8 s): input is read-only meanwhile. */
     property bool errorActive: false
     /*! Opening: the wheel turns half a revolution, bolts in. */
     readonly property bool opening: doneStart >= 0
@@ -106,15 +106,13 @@ Item {
     function ez(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
 
     // Wheel motion (radians, positive = clockwise). Typing does not move the wheel.
-    // Both outcomes start the same: wind up a little to the left, then turn right.
-    //  wrong:   the turn stops just past the start („jams“), red, then back to rest.
-    //  correct: the turn goes on (half a revolution), bolts slide in, then unlock.
+    //  wrong:   no motion at all, the wheel just turns red for a moment.
+    //  correct: wind up a little to the left, turn half a revolution, bolts slide in, unlock.
     readonly property real windUp: -.22    // anticipation to the left
-    readonly property real jamAt: .14      // where a wrong turn gets stuck
     readonly property real tWind: .25
-    readonly property real tJam: .45
+    readonly property real tRed: .8        // wrong: red this long
     readonly property real tTurn: 1.0      // correct: wheel done, unlock
-    /*! Red: the wheel is stuck (wrong password or finger). */
+    /*! Red: wrong password or finger. */
     property bool jammed: false
 
     function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
@@ -127,23 +125,14 @@ Item {
             if (u < tWind) return windUp * easeOut(u / tWind);
             return windUp + (Math.PI - windUp) * ez(Math.min(1, (u - tWind) / (tTurn - tWind)));
         }
-        if (errStart >= 0) {
-            const u = e - errStart;
-            if (u < tWind) return windUp * easeOut(u / tWind);
-            if (u < tJam) return windUp + (jamAt - windUp) * easeIn((u - tWind) / (tJam - tWind));
-            if (u < tJam + .08) return jamAt - .03 * Math.sin(Math.PI * (u - tJam) / .08); // small knock back
-            if (u < 1.0) return jamAt;
-            if (u < 1.35) return jamAt * (1 - ez((u - 1.0) / .35));
-            return 0;
-        }
         return 0;
     }
 
-    /*! Wrong password or finger: wind up, turn, jam red, back to rest (1.35 s). */
+    /*! Wrong password or finger: the wheel stays still and turns red (0.8 s). */
     function fail() {
         errStart = now();
         errorActive = true;
-        jammed = reducedMotion;
+        jammed = true;
         kick();
     }
     /*! Recognised finger: same as the password. */
@@ -167,11 +156,10 @@ Item {
         const e = now();
         let busy = false;
 
-        // error: wind up, jam (red from the jam), back to rest
+        // error: red, still
         if (errStart >= 0) {
             const u = e - errStart;
-            if (!reducedMotion) jammed = u >= tJam && u < 1.15;
-            if (u < 1.35) {
+            if (u < tRed) {
                 busy = true;
             } else {
                 errorActive = false;
@@ -180,7 +168,7 @@ Item {
             }
         }
 
-        // open: the turn goes on, bolts slide in while it passes the jam point
+        // open: wind up, turn, bolts slide in on the way
         if (doneStart >= 0) {
             const u = e - doneStart;
             const b = Math.min(1, Math.max(0, (u - tBolts) / dBolts));
@@ -399,7 +387,7 @@ Item {
             const cells = new Map();   // later set() wins, like the configurator
             const set = (x, y, color, r) => { cells.set(x * 4096 + y, [x, y, color, r]); };
 
-            const tc = er ? F.cSig : F.cLit;   // the wheel turns red while stuck
+            const tc = er ? F.cSig : F.cLit;   // red: wrong password or finger
 
             // gear ring with teeth
             for (let y = -R - 1; y <= R + 1; y++) {
