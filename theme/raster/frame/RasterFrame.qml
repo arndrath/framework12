@@ -1,10 +1,9 @@
 /*
     Raster frame: dot grid on black, the whole screen as a vault door (rivets along the edge,
-    a pull handle and two bolts on the left), the gear in the middle as the wheel with four
-    spokes, twinkle, snow. Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
+    two bolts on the left), the gear in the middle as the wheel with four spokes, twinkle, snow.
+    Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
 
-    Opening: the wheel turns half a revolution, the bolts slide in, then the door slides to the
-    right (doorOffset; items outside this component that belong to the door follow it).
+    Opening: the wheel winds up, turns half a revolution, the bolts slide in, then opened().
 
     Everything is counted in device pixels and grid dots, like make_dots.py "frame" and the
     rulers: dot i sits on device pixel i * step from the screen edge (centre i * step + 0.5),
@@ -56,22 +55,16 @@ Item {
     property int shakeOffset: 0
     /*! Whole error sequence (1.35 s): input is read-only meanwhile. */
     property bool errorActive: false
-    /*! Opening: the gear turns half a revolution, bolts in, door slides right. */
+    /*! Opening: the wheel turns half a revolution, bolts in. */
     readonly property bool opening: doneStart >= 0
-    /*! Door fittings: rivets, handle, bolts (off for the login wallpaper if needed). */
+    /*! Door fittings: rivets, bolts (off for the login wallpaper if needed). */
     property bool fittings: true
     /*! 0 = bolts out (locked), 1 = bolts in. */
     property real boltsIn: 0
-    /*! 0 = door closed, 1 = door slid off to the right. */
-    property real slide: 0
-    /*! Horizontal door position in logical pixels, snapped to device pixels. */
-    readonly property real doorOffset: Math.round(slide * deviceWidth) / dpr
 
     // Opening timeline (seconds after open()), see wheelAngle().
-    readonly property real tBolts: .5      // bolts start sliding in …
+    readonly property real tBolts: .4      // bolts start sliding in …
     readonly property real dBolts: .25     // … for this long
-    readonly property real tSlide: .6      // door starts sliding while the wheel turns …
-    readonly property real dSlide: .85     // … for this long
 
     signal opened()
 
@@ -115,12 +108,12 @@ Item {
     // Wheel motion (radians, positive = clockwise). Typing does not move the wheel.
     // Both outcomes start the same: wind up a little to the left, then turn right.
     //  wrong:   the turn stops just past the start („jams“), red, then back to rest.
-    //  correct: the turn goes on (half a revolution), bolts slide in, door slides right.
+    //  correct: the turn goes on (half a revolution), bolts slide in, then unlock.
     readonly property real windUp: -.22    // anticipation to the left
     readonly property real jamAt: .14      // where a wrong turn gets stuck
     readonly property real tWind: .25
     readonly property real tJam: .45
-    readonly property real tTurn: 1.45     // correct: wheel done, door gone
+    readonly property real tTurn: 1.0      // correct: wheel done, unlock
     /*! Red: the wheel is stuck (wrong password or finger). */
     property bool jammed: false
 
@@ -155,7 +148,7 @@ Item {
     }
     /*! Recognised finger: same as the password. */
     function fingerprintOpen() { open(); }
-    /*! Correct: wind up, turn on, bolts in, door slides right, then opened(). */
+    /*! Correct: wind up, turn on, bolts in, then opened() (1 s). */
     function open() {
         if (reducedMotion) { doneStart = now() - 10; boltsIn = 1; gear.requestPaint(); opened(); return; }
         doneStart = now();
@@ -164,7 +157,7 @@ Item {
     /*! Back to rest (for tests). */
     function reset() {
         errStart = -1; fpStart = -1; doneStart = -1; errorActive = false; jammed = false;
-        boltsIn = 0; slide = 0; phi = 0; gear.requestPaint();
+        boltsIn = 0; phi = 0; gear.requestPaint();
     }
 
     function kick() { animating = true; }
@@ -187,12 +180,11 @@ Item {
             }
         }
 
-        // open: the turn goes on, bolts slide in while it passes the jam point, door slides along
+        // open: the turn goes on, bolts slide in while it passes the jam point
         if (doneStart >= 0) {
             const u = e - doneStart;
             const b = Math.min(1, Math.max(0, (u - tBolts) / dBolts));
             if (b !== boltsIn) boltsIn = b;
-            slide = ez(Math.min(1, Math.max(0, (u - tSlide) / dSlide)));
             if (u < tTurn) busy = true;
         }
 
@@ -212,60 +204,19 @@ Item {
         onTriggered: frame.tick()
     }
 
-    // ---- behind the door ---------------------------------------------------------------------
-    // The desktop itself cannot be shown while locked (KWin shows only the lock screen), so the
-    // door reveals the desktop's paper grid (make_dots.py "paper": dots #c8c8c6 on #e0e0de, same
-    // grid). Painted once, shown only while the door slides; after unlocking the real wallpaper
-    // sits exactly there.
-    property bool paperBehind: true
-    readonly property color paper: "#e0e0de"
-    readonly property color paperDot: "#c8c8c6"
-
+    // ---- background --------------------------------------------------------------------------
     Rectangle {
         anchors.fill: parent
         color: frame.black
     }
-    Canvas {
-        id: paperGrid
-        anchors.fill: parent
-        visible: frame.paperBehind && frame.slide > 0
-        renderStrategy: Canvas.Cooperative
-        onVisibleChanged: if (visible && !painted) requestPaint()
-        property bool painted: false
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.reset();
-            ctx.fillStyle = frame.paper;
-            ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = frame.paperDot;
-            const r = frame.r0 / frame.dpr;
-            for (let j = 0; j < frame.rows; j++) {
-                ctx.beginPath();
-                for (let i = 0; i < frame.cols; i++) {
-                    const x = frame.dotX(i), y = frame.dotY(j);
-                    ctx.moveTo(x + r, y);
-                    ctx.arc(x, y, r, 0, frame.tau, false);
-                    ctx.closePath();
-                }
-                ctx.fill();
-            }
-            painted = true;
-        }
-        onWidthChanged: painted = false
-        onHeightChanged: painted = false
-    }
 
-    // Everything below belongs to the door and moves with doorOffset.
     Canvas {
         id: grid
         anchors.fill: parent
-        transform: Translate { x: frame.doorOffset }
         renderStrategy: Canvas.Cooperative
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
-            ctx.fillStyle = frame.black;              // the door is opaque
-            ctx.fillRect(0, 0, width, height);
             ctx.fillStyle = frame.topline;
             const r = frame.r0 / frame.dpr;
             for (let j = 0; j < frame.rows; j++) {
@@ -287,16 +238,13 @@ Item {
         }
     }
 
-    // ---- door fittings: rivets along the edge, handle and bolts on the left ----------------
-    // Rivets every 4 dots, one dot in from the edge. Handle: a 2-dot bar, 13 dots tall, with
-    // mounting plates, 6 dots in from the left. Bolts: 5 × 2 dots at the left edge, 12 rows
-    // above and below the gear centre; they slide into the door (to the right) when it opens.
-    readonly property int handleCol: 6
+    // ---- door fittings: rivets along the edge, bolts on the left -------------------------
+    // Rivets every 4 dots, one dot in from the edge. Bolts: 5 × 2 dots at the left edge, 12 rows
+    // above and below the gear centre; they slide into the door when the wheel opens it.
 
     Canvas {
         id: fittingsCanvas
         anchors.fill: parent
-        transform: Translate { x: frame.doorOffset }
         visible: frame.fittings
         renderStrategy: Canvas.Cooperative
         onPaint: {
@@ -312,19 +260,6 @@ Item {
             };
             const busy = new Set();
             const mark = (i, j) => busy.add(i * 4096 + j);
-
-            // handle
-            const h = F.handleCol, hy0 = F.cy - 6, hy1 = F.cy + 6;
-            const bar = F.rgb(F.cLit), plate = F.mix(F.cLit, F.cBase, .5);
-            for (const py of [hy0 - 2, hy0 - 1, hy1 + 1, hy1 + 2]) {
-                for (let i = h - 1; i <= h + 2; i++) { dot(i, py, plate, LR); mark(i, py); }
-            }
-            for (let j = hy0; j <= hy1; j++) {
-                const end = j === hy0 || j === hy1;
-                for (let i = h; i <= h + 1; i++) {
-                    dot(i, j, end ? F.mix(F.cLit, F.cBase, .8) : bar, LR); mark(i, j);
-                }
-            }
 
             // bolts: 5 dots long, the in-part hides inside the door (dim), the out-part is lit
             const k = Math.round(F.boltsIn * 5);
@@ -367,7 +302,6 @@ Item {
         readonly property real rMax: frame.r0 * 1.5      // device pixels, the largest moving dot
         readonly property int half: 4                    // canvas half size in device pixels
         visible: false
-        transform: Translate { x: frame.doorOffset }
         width: 2 * half / frame.dpr
         height: 2 * half / frame.dpr
         transformOrigin: Item.TopLeft
@@ -449,7 +383,6 @@ Item {
 
     Canvas {
         id: gear
-        transform: Translate { x: frame.doorOffset }
         x: frame.gridX(frame.cx - frame.pad)
         y: frame.gridY(frame.cy - frame.pad)
         width: frame.gridX(2 * frame.pad + 1)

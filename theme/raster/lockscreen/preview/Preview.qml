@@ -25,14 +25,12 @@ Window {
 
     RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count; snow: false; ambient: false }
     Text {
-        transform: Translate { x: frame.doorOffset }
         font.family: "Glass TTY VT220"; font.pixelSize: Math.round(20 / frame.dpr)
         renderType: Text.NativeRendering; color: win.lineColor; text: win.line
         x: Math.round((frame.deviceWidth - width * frame.dpr) / 2) / frame.dpr
         y: Math.round((frame.cy + frame.radius + 2.5) * frame.step + .5 - implicitHeight * frame.dpr / 2) / frame.dpr
     }
     Lock.PasswordDots {
-        transform: Translate { x: frame.doorOffset }
         frame: frame; row: frame.cy + frame.radius + 5
         count: frame.errorActive ? 7 : win.count; lastKey: win.lastKey; awake: true
     }
@@ -51,8 +49,7 @@ Window {
         [900,  () => { count = 0; line = "Entsperren fehlgeschlagen"; lineColor = frame.sig; go(); }],
         [300,  () => shot("5-error-line", go)],
         [10,   () => { line = new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " · Samstag, 5. Dezember"; lineColor = frame.topmuted; count = 9; frame.open(); go(); }],
-        [600,  () => shot("6-turning", go)],
-        [350,  () => shot("7-sliding", go)],
+        [550,  () => shot("6-turning", go)],
         [10,   () => Qt.quit()],
     ]
     property int i: 0
