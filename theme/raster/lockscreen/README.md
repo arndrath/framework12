@@ -2,7 +2,7 @@
 
 The whole screen is the vault door: dot grid on black (exactly the `frame` grid of
 `wallpaper/tools/make_dots.py`: 20 device px at 125 %, from the screen edge), rivets along the edge,
-two bolts on the left, the gear in the middle as the wheel (six spokes into the teeth, hub).
+two bolts on the left, the gear in the middle as the wheel (no spokes, as on the boot screen).
 Below it one quiet line (time · date, or a message) and the password as lit 2×2 dot blocks.
 
 - Typing does not move the wheel; only the password blocks grow.

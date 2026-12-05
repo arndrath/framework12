@@ -1,6 +1,6 @@
 /*
     Raster frame: dot grid on black, the whole screen as a vault door (rivets along the edge,
-    two bolts on the left), the gear in the middle as the wheel with six spokes, twinkle, snow.
+    two bolts on the left), the gear in the middle as the wheel (no spokes), twinkle, snow.
     Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
 
     Opening: the wheel winds up, turns half a revolution, the bolts slide in, then opened().
@@ -377,7 +377,6 @@ Item {
 
     // ---- gear as the wheel ---------------------------------------------------------------
     // Gear: N=6 teeth, R=15, tooth height 14 %, tooth width 50 %, rounding 60 %, hole 64 %.
-    // In the hole: six spokes (one into each tooth) and the hub; everything turns with the wheel.
     readonly property int pad: radius + 4
     readonly property real ri: radius * .64
 
@@ -400,7 +399,7 @@ Item {
             const cells = new Map();   // later set() wins, like the configurator
             const set = (x, y, color, r) => { cells.set(x * 4096 + y, [x, y, color, r]); };
 
-            const tc = er ? F.cSig : F.cLit;   // the whole wheel turns red while stuck
+            const tc = er ? F.cSig : F.cLit;   // the wheel turns red while stuck
 
             // gear ring with teeth
             for (let y = -R - 1; y <= R + 1; y++) {
@@ -411,32 +410,6 @@ Item {
                     if (cov <= 0) continue;
                     const c = Math.min(1, cov);
                     set(x + sh, y, c > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, c), r0 + (LR - r0) * c);
-                }
-            }
-
-            // spokes: six, each pointing into a tooth; coverage by distance to the spoke line
-            const sp = [...Array(6).keys()].map(k => rot + k * TAU / 6);   // into the teeth
-            const lim = Math.ceil(ri) + 1;
-            for (let y = -lim; y <= lim; y++) {
-                for (let x = -lim; x <= lim; x++) {
-                    const d = Math.hypot(x, y);
-                    if (d < 2 || d > ri + .6) continue;
-                    let cov = 0;
-                    for (const s of sp) {
-                        const along = x * Math.cos(s) + y * Math.sin(s);
-                        if (along <= 0) continue;
-                        const perp = Math.abs(-x * Math.sin(s) + y * Math.cos(s));
-                        cov = Math.max(cov, Math.min(1, 1.8 - perp));   // about 3 dots wide in every angle
-                    }
-                    if (cov <= 0) continue;
-                    set(x + sh, y, cov > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, cov), r0 + (LR - r0) * cov);
-                }
-            }
-            // hub
-            for (let y = -3; y <= 3; y++) {
-                for (let x = -3; x <= 3; x++) {
-                    const d = Math.hypot(x, y);
-                    if (d <= 2.3) set(x + sh, y, d < 1.2 ? F.mix(tc, F.cBase, .55) : F.rgb(tc), LR * 1.05);
                 }
             }
 
