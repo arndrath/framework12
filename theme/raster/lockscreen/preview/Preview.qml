@@ -44,12 +44,12 @@ Window {
         [10,   () => { count = 7; lastKey = frame.now(); go(); }],
         [90,   () => shot("2-typing", go)],
         [300,  () => { frame.fail(); go(); }],
-        [200,  () => shot("3-wind-up", go)],
-        [500,  () => shot("4-jammed", go)],
+        [200,  () => shot("3-wrong", go)],
         [900,  () => { count = 0; line = "Entsperren fehlgeschlagen"; lineColor = frame.sig; go(); }],
-        [300,  () => shot("5-error-line", go)],
+        [300,  () => shot("4-error-line", go)],
         [10,   () => { line = new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " · Samstag, 5. Dezember"; lineColor = frame.topmuted; count = 9; frame.open(); go(); }],
-        [550,  () => shot("6-turning", go)],
+        [200,  () => shot("5-wind-up", go)],
+        [400,  () => shot("6-turning", go)],
         [10,   () => Qt.quit()],
     ]
     property int i: 0
