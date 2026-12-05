@@ -1,13 +1,18 @@
 /*
-    Raster frame: dot grid on black, the gear as a vault door with a dial, twinkle, snow.
-    Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
+    Raster frame: dot grid on black, the whole screen as a vault door (rivets along the edge,
+    a pull handle and two bolts on the left), the gear in the middle as the wheel with four
+    spokes, twinkle, snow. Shared by the lock screen (../lockscreen) and the login wallpaper (../login).
+
+    Opening: the wheel turns half a revolution, the bolts slide in, then the door slides to the
+    right (doorOffset; items outside this component that belong to the door follow it).
 
     Everything is counted in device pixels and grid dots, like make_dots.py "frame" and the
     rulers: dot i sits on device pixel i * step from the screen edge (centre i * step + 0.5),
     step = 16 * devicePixelRatio (20 at 125 %), dot diameter 2.5 * devicePixelRatio.
 
-    Drawing: the grid is painted once (again only on resize). The gear is a small Canvas that
-    repaints only while something moves (FrameAnimation stops when the dial has settled).
+    Drawing: grid and door fittings are painted once (again only on resize, and the fittings
+    while the bolts move). The gear is a small Canvas that repaints only while something moves
+    (FrameAnimation stops when the wheel has settled).
     Twinkle and snow are 22 small items moved by a 12.5 Hz timer, off when motion is reduced.
 
     SPDX-FileCopyrightText: 2026 Arnd Rath
@@ -21,7 +26,7 @@ Item {
     id: frame
 
     // ---- inputs ----------------------------------------------------------------------------
-    /*! Letters typed: turns the dial, alternating left/right. */
+    /*! Letters typed: turns the wheel, alternating left/right. */
     property int dialCount: 0
     /*! No twinkle, no snow, no animation: states change at once. */
     property bool reducedMotion: false
@@ -51,8 +56,23 @@ Item {
     property int shakeOffset: 0
     /*! Red phase of an error (0.45 s). */
     property bool errorActive: false
-    /*! Opening: the gear turns half a revolution. */
+    /*! Opening: the gear turns half a revolution, bolts in, door slides right. */
     readonly property bool opening: doneStart >= 0
+    /*! Door fittings: rivets, handle, bolts (off for the login wallpaper if needed). */
+    property bool fittings: true
+    /*! 0 = bolts out (locked), 1 = bolts in. */
+    property real boltsIn: 0
+    /*! 0 = door closed, 1 = door slid off to the right. */
+    property real slide: 0
+    /*! Horizontal door position in logical pixels, snapped to device pixels. */
+    readonly property real doorOffset: Math.round(slide * deviceWidth) / dpr
+
+    // Opening timeline (seconds after open()).
+    readonly property real tTurn: 1.1      // wheel half a revolution
+    readonly property real tBolts: .8      // bolts start sliding in …
+    readonly property real dBolts: .3      // … for this long
+    readonly property real tSlide: 1.1     // door starts sliding …
+    readonly property real dSlide: .6      // … for this long
 
     signal opened()
 
@@ -84,7 +104,7 @@ Item {
 
     // ---- state -----------------------------------------------------------------------------
     readonly property real tau: Math.PI * 2
-    property real phi: -Math.PI / 2      // dial angle, follows dialTarget
+    property real phi: 0                 // wheel angle, follows dialTarget
     property real errStart: -1
     property real fpStart: -1
     property real doneStart: -1
@@ -94,7 +114,7 @@ Item {
     function ez(x) { return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
 
     function dialTarget() {
-        let t = -Math.PI / 2;
+        let t = 0;
         for (let k = 0; k < dialCount; k++) {
             t += (k % 2 ? -1 : 1) * (.55 + .22 * (k % 3));
         }
@@ -110,21 +130,22 @@ Item {
         errorActive = true;
         kick();
     }
-    /*! Recognised finger: one turn of the dial (0.6 s), then open. */
+    /*! Recognised finger: one quick turn of the wheel (0.6 s), then open. */
     function fingerprintOpen() {
         if (reducedMotion) { open(); return; }
         fpStart = now();
         kick();
     }
-    /*! Correct: the gear turns half a revolution (1.1 s), then opened(). */
+    /*! Correct: wheel half a revolution, bolts in, door slides right, then opened(). */
     function open() {
-        if (reducedMotion) { doneStart = now() - 10; gear.requestPaint(); opened(); return; }
+        if (reducedMotion) { doneStart = now() - 10; boltsIn = 1; gear.requestPaint(); opened(); return; }
         doneStart = now();
         kick();
     }
     /*! Back to rest (e.g. after a failed unlock that already opened? never; for tests). */
     function reset() {
         errStart = -1; fpStart = -1; doneStart = -1; errorActive = false; shakeOffset = 0;
+        boltsIn = 0; slide = 0;
         phi = dialTarget(); gear.requestPaint();
     }
 
@@ -171,9 +192,13 @@ Item {
             if (Math.abs(tgt - phi) > .002) busy = true; else phi = tgt;
         }
 
-        // open
+        // open: wheel, bolts, slide
         if (doneStart >= 0) {
-            if (e - doneStart < 1.1) {
+            const u = e - doneStart;
+            const b = Math.min(1, Math.max(0, (u - tBolts) / dBolts));
+            if (b !== boltsIn) boltsIn = b;
+            slide = ez(Math.min(1, Math.max(0, (u - tSlide) / dSlide)));
+            if (u < tSlide + dSlide) {
                 busy = true;
             } else if (animating) {
                 gear.requestPaint();
@@ -196,15 +221,17 @@ Item {
         onTriggered: frame.tick()
     }
 
-    // ---- background ------------------------------------------------------------------------
+    // ---- background: behind the door only black --------------------------------------------
     Rectangle {
         anchors.fill: parent
         color: frame.black
     }
 
+    // Everything below belongs to the door and moves with doorOffset.
     Canvas {
         id: grid
         anchors.fill: parent
+        transform: Translate { x: frame.doorOffset }
         renderStrategy: Canvas.Cooperative
         onPaint: {
             const ctx = getContext("2d");
@@ -230,8 +257,78 @@ Item {
         }
     }
 
+    // ---- door fittings: rivets along the edge, handle and bolts on the left ----------------
+    // Rivets every 4 dots, one dot in from the edge. Handle: a 2-dot bar, 13 dots tall, with
+    // mounting plates, 6 dots in from the left. Bolts: 5 × 2 dots at the left edge, 12 rows
+    // above and below the gear centre; they slide into the door (to the right) when it opens.
+    readonly property int handleCol: 6
+
+    Canvas {
+        id: fittingsCanvas
+        anchors.fill: parent
+        transform: Translate { x: frame.doorOffset }
+        visible: frame.fittings
+        renderStrategy: Canvas.Cooperative
+        onPaint: {
+            const ctx = getContext("2d");
+            ctx.reset();
+            const F = frame, dpr = F.dpr, step = F.step, LR = F.litRadius, r0 = F.r0;
+            const dot = (i, j, color, r) => {
+                if (i < 0 || j < 0 || i >= F.cols || j >= F.rows) return;
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc((i * step + .5) / dpr, (j * step + .5) / dpr, r / dpr, 0, F.tau);
+                ctx.fill();
+            };
+            const busy = new Set();
+            const mark = (i, j) => busy.add(i * 4096 + j);
+
+            // handle
+            const h = F.handleCol, hy0 = F.cy - 6, hy1 = F.cy + 6;
+            const bar = F.rgb(F.cLit), plate = F.mix(F.cLit, F.cBase, .5);
+            for (const py of [hy0 - 2, hy0 - 1, hy1 + 1, hy1 + 2]) {
+                for (let i = h - 1; i <= h + 2; i++) { dot(i, py, plate, LR); mark(i, py); }
+            }
+            for (let j = hy0; j <= hy1; j++) {
+                const end = j === hy0 || j === hy1;
+                for (let i = h; i <= h + 1; i++) {
+                    dot(i, j, end ? F.mix(F.cLit, F.cBase, .8) : bar, LR); mark(i, j);
+                }
+            }
+
+            // bolts: 5 dots long, the in-part hides inside the door (dim), the out-part is lit
+            const k = Math.round(F.boltsIn * 5);
+            for (const by of [F.cy - 12, F.cy + 12]) {
+                for (let j = by; j <= by + 1; j++) {
+                    for (let i = 0; i < 5; i++) {
+                        mark(i, j);
+                        if (i >= k) dot(i, j, F.mix(F.cLit, F.cBase, .85), LR);
+                    }
+                }
+            }
+
+            // rivets
+            const rivet = F.mix(F.cLit, F.cBase, .4);
+            const last = { x: F.cols - 2, y: F.rows - 2 };
+            for (let i = 1; i <= last.x; i += 4) {
+                for (const j of [1, last.y]) if (!busy.has(i * 4096 + j)) dot(i, j, rivet, LR);
+            }
+            for (let j = 5; j < last.y; j += 4) {
+                for (const i of [1, last.x]) if (!busy.has(i * 4096 + j)) dot(i, j, rivet, LR);
+            }
+        }
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections {
+            target: frame
+            function onDprChanged() { fittingsCanvas.requestPaint(); }
+            function onBoltsInChanged() { fittingsCanvas.requestPaint(); }
+            function onCyChanged() { fittingsCanvas.requestPaint(); }
+        }
+    }
+
     // ---- twinkle and snow ------------------------------------------------------------------
-    readonly property bool ambientRunning: ambient && !reducedMotion && visible
+    readonly property bool ambientRunning: ambient && !reducedMotion && visible && !opening
     readonly property real t0: now()
 
     // Moving dot: a topink disc painted once; brightness by opacity (topink at opacity t over a
@@ -240,6 +337,7 @@ Item {
         readonly property real rMax: frame.r0 * 1.5      // device pixels, the largest moving dot
         readonly property int half: 4                    // canvas half size in device pixels
         visible: false
+        transform: Translate { x: frame.doorOffset }
         width: 2 * half / frame.dpr
         height: 2 * half / frame.dpr
         transformOrigin: Item.TopLeft
@@ -313,13 +411,15 @@ Item {
         onTriggered: frame.ambientTick()
     }
 
-    // ---- gear, dial ------------------------------------------------------------------------
+    // ---- gear as the wheel ---------------------------------------------------------------
     // Gear: N=6 teeth, R=15, tooth height 14 %, tooth width 50 %, rounding 60 %, hole 64 %.
+    // In the hole: four spokes and the hub; everything turns with the wheel.
     readonly property int pad: radius + 4
     readonly property real ri: radius * .64
 
     Canvas {
         id: gear
+        transform: Translate { x: frame.doorOffset }
         x: frame.gridX(frame.cx - frame.pad)
         y: frame.gridY(frame.cy - frame.pad)
         width: frame.gridX(2 * frame.pad + 1)
@@ -333,10 +433,12 @@ Item {
             const th = R * .14, body = R - th, ri = F.ri, c0 = 1 - .5, sw = .02 + .6 * .48;
             const e = F.now(), LR = F.litRadius, r0 = F.r0;
             const er = F.errorActive, sh = F.shakeOffset;
-            const rot = F.doneStart >= 0 ? F.ez(Math.min(1, (e - F.doneStart) / 1.1)) * TAU / N * 3 : 0;
+            const turnOpen = F.doneStart >= 0 ? F.ez(Math.min(1, (e - F.doneStart) / F.tTurn)) * Math.PI : 0;
+            const rot = F.phi + turnOpen;
             const cells = new Map();   // later set() wins, like the configurator
             const set = (x, y, color, r) => { cells.set(x * 4096 + y, [x, y, color, r]); };
 
+            // gear ring with teeth
             for (let y = -R - 1; y <= R + 1; y++) {
                 for (let x = -R - 1; x <= R + 1; x++) {
                     const d = Math.hypot(x, y), a = Math.atan2(y, x) - rot, t = (Math.cos(N * a) + 1) / 2;
@@ -348,20 +450,31 @@ Item {
                 }
             }
 
-            const p = F.phi + rot, rt = Math.max(4, ri - 1.7), tc = er ? F.cSig : F.cLit;
-            for (let k = 0; k < 24; k++) {          // 24 marks, every 6th bright and big
-                const a = p + k / 24 * TAU, maj = k % 6 === 0;
-                set(Math.round(Math.cos(a) * rt) + sh, Math.round(Math.sin(a) * rt),
-                    maj ? F.rgb(tc) : F.mix(tc, F.cBase, .62), maj ? r0 * 1.8 : LR);
-            }
-            for (let y = -2; y <= 2; y++) {          // knob
-                for (let x = -2; x <= 2; x++) {
+            // spokes: four, one pointing up at rest (three looked like a car badge); coverage by distance
+            const tc = er ? F.cSig : F.cLit;
+            const sp = [...Array(4).keys()].map(k => rot - Math.PI / 2 + k * TAU / 4);
+            const lim = Math.ceil(ri) + 1;
+            for (let y = -lim; y <= lim; y++) {
+                for (let x = -lim; x <= lim; x++) {
                     const d = Math.hypot(x, y);
-                    if (d <= 2.3) set(x + sh, y, d < 1.2 ? F.mix(tc, F.cBase, .55) : F.rgb(tc), LR * .95);
+                    if (d < 2 || d > ri + .6) continue;
+                    let cov = 0;
+                    for (const s of sp) {
+                        const along = x * Math.cos(s) + y * Math.sin(s);
+                        if (along <= 0) continue;
+                        const perp = Math.abs(-x * Math.sin(s) + y * Math.cos(s));
+                        cov = Math.max(cov, Math.min(1, 1.25 - perp));
+                    }
+                    if (cov <= 0) continue;
+                    set(x + sh, y, cov > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, cov), r0 + (LR - r0) * cov);
                 }
             }
-            for (let t = 3; t <= rt - 1.5; t += .5) { // pointer
-                set(Math.round(Math.cos(p) * t) + sh, Math.round(Math.sin(p) * t), F.rgb(tc), LR);
+            // hub
+            for (let y = -3; y <= 3; y++) {
+                for (let x = -3; x <= 3; x++) {
+                    const d = Math.hypot(x, y);
+                    if (d <= 2.3) set(x + sh, y, d < 1.2 ? F.mix(tc, F.cBase, .55) : F.rgb(tc), LR * 1.05);
+                }
             }
 
             const ox = F.pad, oy = F.pad, dpr = F.dpr, step = F.step;
@@ -376,6 +489,5 @@ Item {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
-
     Component.onCompleted: { phi = dialTarget(); gear.requestPaint(); }
 }
