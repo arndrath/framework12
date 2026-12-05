@@ -96,7 +96,15 @@ function giveBack() {
 function sideOpened(w) {
     side = w;
     log("side open " + fmt(w.frameGeometry));
+    keepSideOnTop();
     makeRoom();
+}
+
+// The top ruler runs on under the side (raster-rulers draws it to the screen edge), and both
+// live in the dock layer, where the last mapped surface is on top. A ruler face that shows up
+// again while the side is open (after full screen, Meta+R) would cover the side's top edge.
+function keepSideOnTop() {
+    if (side) workspace.raiseWindow(side);
 }
 
 // A kitty surface in the dock layer may get its final place only after it shows up, and it
@@ -229,7 +237,7 @@ function hook(w) {
         return;
     }
     if (w.resourceClass === "kitty" && w.layer === DOCK_LAYER) { watchSide(w); return; }
-    if (isRuler(w)) { if (isRulerReserve(w)) rulerShown(w); return; }
+    if (isRuler(w)) { if (isRulerReserve(w)) rulerShown(w); else keepSideOnTop(); return; }
 
     w.fullScreenChanged.connect(reportFullScreen);
     w.minimizedChanged.connect(reportFullScreen);

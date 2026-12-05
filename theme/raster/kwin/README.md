@@ -28,7 +28,7 @@ Windows coming back from maximised or minimised are fitted too.
 
 The side is recognised as a kitty surface in the dock layer that is flush with the right edge of its screen, at least 60 % of the screen high and at most 60 % wide. `--app-id` does not help here: it only sets the layer-shell namespace, and KWin still reports `kitty`. Hiding the side with `--toggle-visibility` destroys its window and showing it creates a new one, so the script reacts to `windowAdded` / `windowRemoved`.
 
-**2. Smooth movement** (effect). This needs an effect: a script can only set the final geometry, which KWin applies at once. The effect slides the side in from the right edge and out again (220 ms). At the same time it animates every window that the script or KWin moves because of the side. Windows that change width, such as maximised windows, are morphed from the old size to the new one, the same way KWin's own maximise effect does it. Their right edge travels with the side, so no wallpaper gap opens. All durations go through `animationTime()`. With *Animation speed: Instant* (reduced motion) KWin returns 1 ms, and then nothing is animated.
+**2. Smooth movement** (effect). This needs an effect: a script can only set the final geometry, which KWin applies at once. The effect slides the side in from the right edge and out again (220 ms), at its full size: it grabs the side with `effect.grab()`, so KWin's *Scale* effect does not also scale it up from 80 % (with `setData(…, effect)` the grab never reached KWin, and at normal speed the side visibly grew while it slid in). At the same time it animates every window that the script or KWin moves because of the side. Windows that change width, such as maximised windows, are morphed from the old size to the new one, the same way KWin's own maximise effect does it. Their right edge travels with the side, so no wallpaper gap opens. All durations go through `animationTime()`. With *Animation speed: Instant* (reduced motion) KWin returns 1 ms, and then nothing is animated.
 
 **3. Edge line next to maximised windows.** The window was not covering the side: the side sits in the dock layer, above all normal windows. There were two separate problems:
 
@@ -38,10 +38,10 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
   kitten @ set-background-image --layout tiled ~/.config/kitty/raster-edge.png
   ```
 
-- **The side was 14 px wider than its zone.** `--columns=640px` gives a 654 px wide surface: kitty adds the padding to it. `--exclusive-zone=640` reserved only 640 px, so maximised windows reached 14 px under the side, and with them their scrollbars. Fix: `--columns=627px` gives exactly 640 px. Drop `--override-exclusive-zone --exclusive-zone=…`, because kitty then reserves its real width by itself.
+- **The side was 14 px wider than its zone.** `--columns=640px` gives a 654 px wide surface: kitty adds the padding to it. `--exclusive-zone=640` reserved only 640 px, so maximised windows reached 14 px under the side, and with them their scrollbars. Fix: `--columns=627px` gives exactly 640 px. Drop `--override-exclusive-zone --exclusive-zone=…`, because kitty then reserves its real width by itself. (Today the side is `--columns=563px`, 576 px wide, so that it starts at the 1200 mark of the top ruler; see `../right-side/README.md`.)
 
   ```fish
-  kitten panel --edge=right --columns=627px --layer=top --focus-policy=on-demand --single-instance --instance-group=raster-right --toggle-visibility fish ~/.config/kitty/raster-right.fish
+  kitten panel --edge=right --columns=563px --layer=top --focus-policy=on-demand --single-instance --instance-group=raster-right --toggle-visibility fish ~/.config/kitty/raster-right.fish
   ```
 
   Both fixes live with the right side: `theme/raster/right-side/` on branch `raster-right` (`raster-edge.png`, `make_edge.py`, `raster-right.fish`, README).
@@ -63,7 +63,7 @@ It also keeps free windows out of the ruler strips the same way as for the side 
 
 Tested on arndwork (KWin 6.8.3, 1536×960 logical at 125 %), with kitty test windows, test panels in their own instance group and the real side toggled:
 
-- side open → windows in the strip move flush to it (882 px), a too-wide one gets narrower, others stay; side closed → all back to the exact old geometry
+- side open → windows in the strip move flush to it (882 px with the old 640 px side), a too-wide one gets narrower, others stay; side closed → all back to the exact old geometry
 - slow-motion run (3 s): side and windows travel together; with the morph no gap opens next to a maximised window
 - *Animation speed: Instant* → no animation at all (0 ms)
 - KRunner with the side open: centre at 767.9 / 768 (half-pixel snap), y = 36, stays there while results grow; it sits above the side

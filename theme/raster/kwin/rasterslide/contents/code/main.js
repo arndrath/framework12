@@ -57,6 +57,9 @@ function remaining() {
     return Math.max(Math.min(80, toggleDuration), toggleDuration - (Date.now() - toggledAt));
 }
 
+// The side belongs to this effect while it slides: grab() tells KWin's own open/close effects
+// (Scale, Fade) to leave it alone; they would scale it from 80 % on top of the slide. It must
+// be grab(): setData(role, effect) stores a QObject that KWin does not read as a grab.
 function sideToggled(w, opening) {
     const d = duration();
     toggledAt = Date.now();
@@ -65,13 +68,13 @@ function sideToggled(w, opening) {
     if (d <= 0) return;
 
     if (opening) {
-        w.setData(Effect.WindowAddedGrabRole, effect);
+        effect.grab(w, Effect.WindowAddedGrabRole);
         animate({
             window: w, duration: d, curve: QEasingCurve.OutCubic,
             animations: [{ type: Effect.Translation, from: { value1: w.width, value2: 0 }, to: { value1: 0, value2: 0 } }]
         });
     } else {
-        w.setData(Effect.WindowClosedGrabRole, effect);
+        effect.grab(w, Effect.WindowClosedGrabRole);
         animate({
             window: w, duration: d, curve: QEasingCurve.InOutCubic,
             animations: [{ type: Effect.Translation, from: { value1: 0, value2: 0 }, to: { value1: w.width, value2: 0 } }]
