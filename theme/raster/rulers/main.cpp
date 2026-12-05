@@ -13,14 +13,18 @@
 //
 //   reserve  bottom layer, exclusive zone 14 px, plain black. It takes the place: KWin arranges
 //            the top layer first (top bar, the kitty side) and the bottom layer after it, so
-//            the top ruler ends at the right side when it is open and both sit below the top
+//            the top reserve ends at the right side when it is open and both sit below the top
 //            bar. Within the layer KWin goes by mapping order: the top reserve is mapped first,
 //            so it starts at the left dock and owns the 14×14 corner; the left one starts below.
 //            Windows end flush with the reserves (maximised ones by KWin, free ones are moved
 //            by the KWin script "raster").
 //   face     top layer, no zone of its own, placed exactly over its reserve. It draws the scale
 //            and the pointer mark, above windows and their shadows (which would darken the
-//            bottom layer). It is hidden while a full-screen window is on the screen.
+//            bottom layer). It is hidden while a full-screen window is on the screen. The top
+//            face always runs on to the right screen edge, also when the right side is open:
+//            the ruler stays in the background and the side slides in over it (the KWin script
+//            keeps the side above the faces). Ending it at the side would open a gap for as
+//            long as the side is still sliding in.
 //
 // A layer-shell client learns neither where KWin put it nor where the pointer is. The KWin
 // script "raster" tells it over D-Bus (org.raster.Rulers): reserve geometry, pointer position,
@@ -122,9 +126,11 @@ public:
         ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft));
     }
 
-    // Place the face over its reserve. r: reserve geometry relative to the screen.
-    void place(const QRect &r)
+    // Place the face over its reserve. r: reserve geometry relative to the screen. The top face
+    // runs on to the right screen edge, under the right side.
+    void place(QRect r)
     {
+        if (m_edge == Top) r.setRight(screen()->geometry().width() - 1);
         if (r == m_place) return;
         m_place = r;
         LS *ls = LS::get(this);

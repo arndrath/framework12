@@ -7,7 +7,7 @@ Two rulers in the black frame (Block 2, design principle 10): top, right under t
 - numbers every 100 device px, IBM Plex Mono 7 pt, `#5a5a5a`, next to the long tick, no unit (left ruler: reading upwards)
 - pointer mark: one device pixel wide line across the ruler, `#f2f2f2`, on the device pixel under the pointer
 - the 14×14 corner is empty
-- right side open: the top ruler ends at the side
+- right side open: the top ruler stays in the background and runs on to the screen edge; the side slides in over it and covers it (the KWin script keeps the side above the ruler). Ending it at the side would let the paper show through while the side is still sliding in.
 - hidden in tablet mode and while a full-screen window is up; follows rotation; only on eDP-1
 - every line is snapped to one physical pixel
 
@@ -21,8 +21,8 @@ Two rulers in the black frame (Block 2, design principle 10): top, right under t
 
 Each ruler is two layer-shell surfaces:
 
-- **reserve**: bottom layer, exclusive zone 14 px, black. KWin arranges the top layer first (top bar, the kitty side), then the bottom layer, so the top ruler ends at the side and both sit below the top bar. Within a layer it goes by mapping order: the top reserve is mapped first and owns the corner.
-- **face**: top layer, no zone, exactly over its reserve. It draws scale and mark above windows and their shadows (window shadows would darken anything in the bottom layer).
+- **reserve**: bottom layer, exclusive zone 14 px, black. KWin arranges the top layer first (top bar, the kitty side), then the bottom layer, so the top reserve ends at the side and both sit below the top bar. Within a layer it goes by mapping order: the top reserve is mapped first and owns the corner.
+- **face**: top layer, no zone, over its reserve (the top face runs on to the screen edge, under the side). It draws scale and mark above windows and their shadows (window shadows would darken anything in the bottom layer).
 
 A layer-shell client does not learn where KWin put it or where the pointer is. The KWin script `raster` (`../kwin/`) tells it over D-Bus, keeps free windows out of the strips and owns the shortcut; see `../kwin/README.md`, point 5. Without the script the rulers still reserve their space, but the faces stay hidden and there is no mark.
 
@@ -85,7 +85,7 @@ On arndwork (KWin 6.8.3, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 
 - position: top ruler 36,36 · 1500×14, left ruler 36,50 · 14×910; maximise area 50,50 · 1486×910
 - screenshot: ticks `#262626`, mark `#f2f2f2`, each exactly 1 device pixel, corner all black; ticks at the computed pixels
-- side open → top ruler 860 px, ends at the side; closed → 1500 px again
+- side open → top reserve 860 px (old 640 px side), ends at the side; top face stays 1500 px, under the side; side stays on top even after the faces are shown again (rebuild with the side open)
 - rotation to portrait and back → 924 / 1486 px and back
 - on/off (D-Bus, same path as Meta+R) → zones go and come; a test window in the strip moved out (40,40 → 50,50) and back (→ 40,40); setting written
 - full screen (test window) → faces hidden, back afterwards
