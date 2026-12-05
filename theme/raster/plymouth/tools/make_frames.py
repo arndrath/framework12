@@ -80,8 +80,8 @@ ext = ((CX - PAD, CY - PAD), (CX + PAD, CY + PAD))
 for k in range(24):
     rot = math.radians(k * 2.5)
     draw_dots(gsize, gear_cells(rot), origin=(gx0, gy0), extent=ext).save(f"{OUT}/gear-{k:02d}.png", optimize=True)
-# stuck: about 8° past the start, red
-draw_dots(gsize, gear_cells(math.radians(7.5), SIG), origin=(gx0, gy0), extent=ext).save(f"{OUT}/gear-red.png", optimize=True)
+# wrong password: the gear at rest, red
+draw_dots(gsize, gear_cells(0, SIG), origin=(gx0, gy0), extent=ext).save(f"{OUT}/gear-red.png", optimize=True)
 
 # password: one 2×2 block per letter (3 dots wide incl. gap), cursor at 35 %.
 # Image = 2 × 2 grid cells, shifted half a step so no dot is cut: dot (0, 0) sits at

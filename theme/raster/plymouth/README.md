@@ -6,9 +6,8 @@ spokes) turns while the system starts: one tooth every 1.2 s.
 
 - **Disk password** (only if the disk is encrypted): the gear turns on to rest, one quiet line
   „Passwort für die Festplatte“, the password as 2×2 dot blocks (blinking cursor when empty).
-  After Enter the gear winds up a little to the left and turns to just past its start. Wrong:
-  it gets stuck there, gear and blocks red, „Falsches Passwort“ in red, then back to rest.
-  Right: it turns on.
+  After Enter the gear waits still. Wrong: it turns red for a moment without moving, so do the
+  blocks, „Falsches Passwort“ in red. Right: it winds up a little to the left and turns on.
 - **Messages** (e.g. disk check) and offline updates („Updates 42 %“) use the same line.
 - **Shutdown / reboot**: old-TV switch-off: still for 0.3 s, the picture squeezes to a bright line,
   the line to a dot, the dot fades (≈ 1.6 s). Then black until the machine is off.
@@ -40,7 +39,7 @@ back without the theme: boot, `fish install.fish --remove` (or roll back the sna
 
 - `raster/raster.plymouth`, `raster/raster.script`: the theme (Plymouth script module).
 - `raster/*.png`: images from `tools/make_frames.py 1920 1200 1.25 raster`: background grid, 24 gear
-  frames 2.5° apart (the gear repeats every 60°), the stuck gear in red, dot blocks. ≈ 550 kB in
+  frames 2.5° apart (the gear repeats every 60°), the gear in red, dot blocks. ≈ 550 kB in
   the initramfs. For another panel size `install.fish` renders them again (needs `python3-pillow`).
 
 ## Notes
@@ -48,7 +47,8 @@ back without the theme: boot, `fish install.fish --remove` (or roll back the sna
 - Plymouth draws in device pixels. If it ever picks a device scale of 2 (it does from about
   192 dpi; the Framework 12 has ≈ 186), set `DeviceScale=1` in `/etc/plymouth/plymouthd.conf`.
 - The password logic only sees prompts: a prompt that comes back after Enter means the password
-  was wrong. No prompt within 4 s means it was right and the gear turns on.
+  was wrong. No prompt within 2.5 s means it was right and the gear turns on (checking a LUKS
+  password takes about 1–2 s; if it is slower on the laptop, raise `WAIT` in the script).
 - The script never sees or stores the password; Plymouth only passes the number of letters.
 
 SPDX-License-Identifier: GPL-2.0-or-later
