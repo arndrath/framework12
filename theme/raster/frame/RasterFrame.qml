@@ -212,10 +212,47 @@ Item {
         onTriggered: frame.tick()
     }
 
-    // ---- background: behind the door only black --------------------------------------------
+    // ---- behind the door ---------------------------------------------------------------------
+    // The desktop itself cannot be shown while locked (KWin shows only the lock screen), so the
+    // door reveals the desktop's paper grid (make_dots.py "paper": dots #c8c8c6 on #e0e0de, same
+    // grid). Painted once, shown only while the door slides; after unlocking the real wallpaper
+    // sits exactly there.
+    property bool paperBehind: true
+    readonly property color paper: "#e0e0de"
+    readonly property color paperDot: "#c8c8c6"
+
     Rectangle {
         anchors.fill: parent
         color: frame.black
+    }
+    Canvas {
+        id: paperGrid
+        anchors.fill: parent
+        visible: frame.paperBehind && frame.slide > 0
+        renderStrategy: Canvas.Cooperative
+        onVisibleChanged: if (visible && !painted) requestPaint()
+        property bool painted: false
+        onPaint: {
+            const ctx = getContext("2d");
+            ctx.reset();
+            ctx.fillStyle = frame.paper;
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = frame.paperDot;
+            const r = frame.r0 / frame.dpr;
+            for (let j = 0; j < frame.rows; j++) {
+                ctx.beginPath();
+                for (let i = 0; i < frame.cols; i++) {
+                    const x = frame.dotX(i), y = frame.dotY(j);
+                    ctx.moveTo(x + r, y);
+                    ctx.arc(x, y, r, 0, frame.tau, false);
+                    ctx.closePath();
+                }
+                ctx.fill();
+            }
+            painted = true;
+        }
+        onWidthChanged: painted = false
+        onHeightChanged: painted = false
     }
 
     // Everything below belongs to the door and moves with doorOffset.
@@ -227,6 +264,8 @@ Item {
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
+            ctx.fillStyle = frame.black;              // the door is opaque
+            ctx.fillRect(0, 0, width, height);
             ctx.fillStyle = frame.topline;
             const r = frame.r0 / frame.dpr;
             for (let j = 0; j < frame.rows; j++) {
@@ -453,7 +492,7 @@ Item {
                         const along = x * Math.cos(s) + y * Math.sin(s);
                         if (along <= 0) continue;
                         const perp = Math.abs(-x * Math.sin(s) + y * Math.cos(s));
-                        cov = Math.max(cov, Math.min(1, 1.25 - perp));
+                        cov = Math.max(cov, Math.min(1, 1.8 - perp));   // about 3 dots wide in every angle
                     }
                     if (cov <= 0) continue;
                     set(x + sh, y, cov > .6 ? F.rgb(tc) : F.mix(tc, F.cBase, cov), r0 + (LR - r0) * cov);
