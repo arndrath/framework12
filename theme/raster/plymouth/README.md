@@ -50,5 +50,10 @@ back without the theme: boot, `fish install.fish --remove` (or roll back the sna
   was wrong. No prompt within 2.5 s means it was right and the gear turns on (checking a LUKS
   password takes about 1–2 s; if it is slower on the laptop, raise `WAIT` in the script).
 - The script never sees or stores the password; Plymouth only passes the number of letters.
+- No black gaps: without an encrypted disk Fedora starts Plymouth on simpledrm
+  (`UseSimpledrmNoLuks=1`); when the real driver (xe) takes over at ≈ 2 s the screen goes black
+  and the gear starts again. `install.fish` sets `UseSimpledrm=0` and `UseSimpledrmNoLuks=0`, so
+  Plymouth waits for xe. It also makes `plymouth-quit.service` quit with `--retain-splash`, so the
+  last frame stays until the login screen draws instead of ≈ 2–3 s of black. `--remove` undoes both.
 
 SPDX-License-Identifier: GPL-2.0-or-later
