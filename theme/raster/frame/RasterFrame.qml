@@ -414,7 +414,7 @@ Item {
 
             // spokes: six, each pointing into a tooth; coverage by distance to the spoke line
             const tc = er ? F.cSig : F.cLit;
-            const sp = [...Array(6).keys()].map(k => rot + k * TAU / 6);   // into the teeth   // into the teeth
+            const sp = [...Array(6).keys()].map(k => rot + k * TAU / 6);   // into the teeth
             const lim = Math.ceil(ri) + 1;
             for (let y = -lim; y <= lim; y++) {
                 for (let x = -lim; x <= lim; x++) {
