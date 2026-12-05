@@ -23,7 +23,7 @@ Window {
                           + new Date().toLocaleDateString(Qt.locale("de_DE"), "dddd, d. MMMM")
     property color lineColor: frame.topmuted
 
-    RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count; snow: false }
+    RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count; snow: false; ambient: false }
     Text {
         transform: Translate { x: frame.doorOffset }
         font.family: "Glass TTY VT220"; font.pixelSize: Math.round(20 / frame.dpr)
@@ -45,14 +45,14 @@ Window {
         [10,   () => { count = 7; lastKey = frame.now() - .3; count = 6; go(); }],
         [10,   () => { count = 7; lastKey = frame.now(); go(); }],
         [90,   () => shot("2-typing", go)],
-        [900,  () => { frame.fail(); go(); }],
-        [70,   () => shot("3-error", go)],
+        [300,  () => { frame.fail(); go(); }],
+        [200,  () => shot("3-wind-up", go)],
+        [500,  () => shot("4-jammed", go)],
         [900,  () => { count = 0; line = "Entsperren fehlgeschlagen"; lineColor = frame.sig; go(); }],
-        [600,  () => shot("4-error-line", go)],
+        [300,  () => shot("5-error-line", go)],
         [10,   () => { line = new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " · Samstag, 5. Dezember"; lineColor = frame.topmuted; count = 9; frame.open(); go(); }],
-        [550,  () => shot("5-opening", go)],
-        [500,  () => shot("6-bolts-in", go)],
-        [180,  () => shot("7-sliding", go)],
+        [600,  () => shot("6-turning", go)],
+        [350,  () => shot("7-sliding", go)],
         [10,   () => Qt.quit()],
     ]
     property int i: 0

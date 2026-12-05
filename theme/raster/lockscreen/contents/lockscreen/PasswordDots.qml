@@ -37,6 +37,10 @@ Canvas {
     onAwakeChanged: { cursorOn = true; requestPaint(); }
     onDimmedChanged: requestPaint()
     onHiddenChanged: requestPaint()
+    Connections {
+        target: dots.frame
+        function onJammedChanged() { dots.requestPaint(); }   // red while the wheel is stuck
+    }
     onCursorOnChanged: requestPaint()
     onWidthChanged: requestPaint()
     Connections {
@@ -82,7 +86,7 @@ Canvas {
             }
             return;
         }
-        const color = F.errorActive ? F.rgb(F.cSig) : dimmed ? F.mix(F.cLit, F.cBase, .55) : F.rgb(F.cLit);
+        const color = F.jammed ? F.rgb(F.cSig) : dimmed ? F.mix(F.cLit, F.cBase, .55) : F.rgb(F.cLit);
         for (let k = 0; k < len; k++) {
             const fr = k === len - 1 ? _fresh : 0;
             for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) dot(bx + k * 3 + a, b, color, LR * (1 + fr * .35));
