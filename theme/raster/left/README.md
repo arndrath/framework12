@@ -15,12 +15,9 @@ The left bar of the Raster desktop (Block 4, PR A and A2): your programs and all
   - each row is only the window's title, no program name, no second line; a program's name at the end of the title is cut off ("Downloads — Dolphin" → "Downloads"; separators — – -), and if nothing is left the program's name is shown
   - click: activate (or minimise if it is already active), middle click: close, right click: *Add to sidebar*
 - **live previews** float right of the bar when the pointer rests on an entry (0.4 s): a column, one under the other, flush with the bar's edge, starting at the row's height: on its height it covers the left ruler. Shown in place (no slide). Only the pictures: no margin, no line, no shadow, no corners; each picture fills its cell (cut at the edges if the stream's size differs a little from the window's). Hover as everywhere: only the text turns bright, the row stays black; the ruler always stays black; the bar's edge line runs through. A program shows all its windows, a window row only its own. Streams run only while the column is shown
-- **Stash** (PR B), below *Windows*: drag a window by its title bar onto it (a solid line shows the target); on release it goes back to where it was before the drag, is minimised and waits as a **card**: a piece of paper with a small live picture, its title (shortened in the middle) and its program. It leaves *Windows* and the program's rows. Bar closed: hold the window at the left screen edge for 0.5 s and the bar opens
-  - click a card: the window comes back to its old place, the card goes
-  - a card onto another card: a **group** (arrow, name, count); click on the group brings all its windows back; the arrow opens and closes it; right click: *Rename group*, *Ungroup*; a card dragged out of an open group onto the free stash is on its own again
-  - a window closed, or brought back another way (task switcher, Windows list of KDE): its card goes; a group with one window left becomes a card again
-  - nothing is kept: after logging out and in the stash is empty
-  - live pictures only while the bar is open; streams end when it closes
+- **Widgets** at the bottom of the bar (PR B, in place of the stash from the task), frame like the rest, no boxes; each shows only when it has something:
+  - **Media**: the player KDE would pick (MPRIS, `org.kde.plasma.private.mpris`, the model of Plasma's media controller): music and video, also from Firefox. Cover (48 px), title, artist; previous, play/pause, next (YAMIS icons, topmuted, topink on hover); a fine line for the position, played part topink while playing. Click on the title: the player to the front. On hover: position / length
+  - **Downloads**: the three newest files in the Downloads folder (`Qt.labs.folderlistmodel`), name shortened in the middle, size and age; one still loading (`.part`, `.crdownload`) shows *Loading* and its growing size. Click: open; drag out into a program or Dolphin; right click *Show in folder* (freedesktop `FileManager1`); click on the label: the folder
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
 - **left ruler** (point 12): drawn by `raster-left` itself, in the same surface as the bar, so it is fixed to it. Closed, the surface is only 14 px wide: the ruler at the screen edge with the corner top left; open, it is bar + ruler at the bar's right edge, and the zone is their width. Same scale, colours and device pixels as the top ruler (`ruler.h`); the pointer mark comes from the KWin script, like for `raster-rulers`. Meta+R switches it with the top ruler; then closed = no surface. In tablet mode it goes with the bar
 - **top left screen corner** (points 14, 18): the panel icon follows the pointer as it nears the corner (within 120 px to open; to close only within 40 px, so the pointer on the first entries does not start it): the sidebar's edge in the icon wanders from the frame's left side (not to be seen) to its place, the strip filled behind it; in the last 2 px before the corner the icon is full and the bar opens. Open, the other way round, and there it closes. After a toggle the approach starts again from where the pointer turns back (the farthest it has been since, at most the reach): going away the icon stays as it is, coming back it fills evenly from there to the corner, without a jump. Toggling again needs the pointer to have been at least 8 px away. Reduced motion (*Animation speed: Instant*): only the two end states. The panel has a margin (7 px left, 4 px top; the icon's item starts at 7,4 logical = 8.75,5 device px), where the icon gets no pointer; so the KWin script reports the pointer near the corner to raster-left (`corner(x, y)`), which toggles the bar and publishes `approach` (0..1, with PropertiesChanged) for the icon. No KWin screen edge, no glow. Not while a window is dragged or resized or a full-screen window is up, not in tablet mode.
@@ -44,7 +41,7 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 
 | File | What |
 | --- | --- |
-| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `qml/Preview.qml`, `qml/Stash.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt, KF6 I18n, Config, CoreAddons |
+| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `qml/Preview.qml`, `qml/Widgets.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt, KF6 I18n, Config, CoreAddons |
 | `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
 | `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
 | `plasmoid/org.arndrath.rasterleft/` | panel icon and name |
@@ -62,8 +59,6 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 Window list and previews come from the same QML modules as Plasma's task manager: `org.kde.taskmanager` (`TasksModel` over `org_kde_plasma_window_management`, `ScreencastingRequest` over `zkde_screencast_unstable_v1`) and `org.kde.pipewire` (`PipeWireSourceItem`, DMA-BUF). KWin 6.8.4 does not restrict these interfaces for ordinary programs (test in Block 4, step 0); the desktop file still asks for exactly these two with `X-KDE-Wayland-Interfaces`, in case KWin checks them again later. Nothing else (no `fake_input`, no `keystate`).
 
 **Layers and the stack.** The task model has no stacking order, so the KWin script sends it: on every change it calls `setStack` with the window ids (KWin's `internalId`, the same uuid the task model knows) front first. The bar asks for it once when it starts. Changes go the other way through a detour, because a KWin script cannot receive D-Bus calls: the bar keeps the request (order, window to activate, pins), invokes the script's internal shortcut *Raster (internal): apply window order* (no key) over kglobalaccel, and the script fetches the request with `stackRequest` and applies it: it raises the windows from the bottom up, holds pinned windows with `workspace.constrain`, and sets *keep above* for a pin in front. Without `workspace.constrain` (a later KWin may drop it) a pin is only a place in the list, the one in front still gets *keep above*, and the script writes one line to the journal. See `../kwin/README.md`, point 7.
-
-**Stash**: a window move is no drag and drop under Wayland, so the KWin script watches it (`interactiveMoveResizeStarted/Stepped/Finished`). It asks `stashArea()` where the stash is (the bar reports the visible part with `setStashRect`), tells the bar `stashHover(b)`, and on release over it puts the window back to its geometry from before the drag (its own place, not the one it took to make room), minimises it and calls `stashed(id)`. The bar keeps the cards (QML, not saved) and brings a window back with `TasksModel.requestActivate` (unminimise + activate). While a window is dragged the script does not move it to make room, so the bar can open under it.
 
 **Previews** float in a second layer-shell surface (overlay layer, no zone, clicks go through), placed at the bar's edge, over the left ruler: the script reports where KWin put the surface (`surfaceGeometry`); a surface that respects zones could not be placed flush with it.
 
@@ -165,14 +160,12 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - point 19: left ruler numbers drawn 1:1 into whole device pixels (18 px wide at 125 %, no scaling): 4× zoom next to the top ruler, same glyphs
 
 
-PR B (stash), same laptop:
+PR B (widgets), same laptop:
 
-- `stashArea` with the bar open: `0 516 280 412` (from the label to the bar's bottom), empty when closed
-- KWin 6.8.4 has `interactiveMoveResizeStarted/Stepped/Finished` on windows (probe); a minimised window still streams a live picture (preview of a minimised Dolphin, screenshot)
-- the drop's end over D-Bus (window minimised by a test script, then `stashed`): two cards with live pictures, title and program, gone from *Windows* and the program rows; `stashHover true`: the target line (screenshot)
-- group (test build that merges the two cards and opens the group): arrow, name *Group*, count 2, cards indented (screenshot); Dolphin unminimised by a script: its card goes, the group with one window left becomes a card, Dolphin is back in *Windows*
+- `Mpris2Model` outside plasmashell (`qml-qt6` test, then in the bar): Firefox playing YouTube Music, title, artist, cover, length, position (screenshot)
+- Downloads: newest three files with size and age, newest first (screenshot)
 
-Not tested by hand (no pointer from the session): the drag itself and the drop, holding at the left edge, clicking a card or group, card onto card, rename and ungroup.
+Not tested by hand: the media buttons (would stop the music playing at the time), hover, clicking and dragging a download, a download in progress.
 
 A2 (layers, own programs, previews), same laptop, Firefox, Dolphin, Proton Pass and a minimised Thunderbird:
 

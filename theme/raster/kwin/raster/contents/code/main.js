@@ -148,8 +148,7 @@ function relayout() {
         // maximised, full screen or tiled when the strips change: their place is no longer ours
         if (w.deleted || w.maximizeMode !== 0 || w.fullScreen || w.tile) saved.delete(w);
     }
-    // a window being dragged follows the pointer, not the strips (the bar may open under it)
-    for (const w of workspace.stackingOrder) if (!w.move && !w.resize) fit(w, true);
+    for (const w of workspace.stackingOrder) fit(w, true);
 }
 
 // After a strip changed: once KWin has its new maximise area, and once more to be sure.
@@ -439,78 +438,6 @@ registerShortcut("RasterApplyWindowOrder", "Raster (internal): apply window orde
 
 callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
 
-// ---- 8. stash: drag a window into the left bar ---------------------------------------------
-//
-// Dragging a window is no drag and drop under Wayland, so the script watches the move. While a
-// window is dragged it asks raster-left where its stash is (stashArea(): "x y w h", logical px,
-// empty while the bar is closed; again every 250 ms, the bar may open or scroll) and tells it
-// whether the pointer is over it (stashHover(b)): the bar draws a solid line as the target.
-// Released there, the window goes back to where it was before the drag, is minimised and
-// handed to the bar (stashed(id)), which shows it as a card. The bar brings it back with
-// TasksModel (unminimise + activate): then it is at its old place.
-// Bar closed: a window held at the left screen edge for 0.5 s opens it.
-
-const stashDrag = { w: null, start: null, area: null, asked: 0, over: false };
-const edgeHold = new QTimer();
-edgeHold.singleShot = true;
-edgeHold.interval = 500;
-edgeHold.timeout.connect(() => {
-    if (stashDrag.w && !sides.left && atLeftEdge(workspace.cursorPos)) callDBus(...LEFT, "setOpen", true);
-});
-
-function builtIn() { return workspace.screens.find(o => o.name === RULER_SCREEN); }
-function atLeftEdge(p) {
-    const o = builtIn();
-    if (!o) return false;
-    const g = o.geometry;
-    return p.x <= g.x + 1 && p.y >= g.y && p.y < g.y + g.height;
-}
-function askStashArea() {
-    stashDrag.asked = Date.now();
-    callDBus(...LEFT, "stashArea", s => {
-        const n = String(s || "").split(" ").map(Number);
-        stashDrag.area = n.length === 4 && n.every(isFinite) ? { x: n[0], y: n[1], width: n[2], height: n[3] } : null;
-    });
-}
-function overStash(p) {
-    const a = stashDrag.area;
-    return !!a && p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height;
-}
-function stashHover(on) {
-    if (on === stashDrag.over) return;
-    stashDrag.over = on;
-    callDBus(...LEFT, "stashHover", on);
-}
-function stashStarted(w) {
-    if (!w.move || !w.minimizable || w.fullScreen) return;
-    stashDrag.w = w;
-    stashDrag.start = copy(saved.get(w) || w.frameGeometry);   // its own place, not the one it made room with
-    stashDrag.area = null;
-    stashDrag.over = false;
-    askStashArea();
-}
-function stashStepped(w) {
-    if (stashDrag.w !== w) return;
-    const p = workspace.cursorPos;
-    if (Date.now() - stashDrag.asked > 250) askStashArea();
-    stashHover(overStash(p));
-    if (!sides.left && atLeftEdge(p)) { if (!edgeHold.active) edgeHold.start(); }
-    else edgeHold.stop();
-}
-function stashFinished(w) {
-    if (stashDrag.w !== w) return;
-    edgeHold.stop();
-    const drop = overStash(workspace.cursorPos);
-    stashHover(false);
-    stashDrag.w = null;
-    if (!drop) return;
-    saved.delete(w);
-    w.frameGeometry = stashDrag.start;
-    w.minimized = true;
-    log("stashed " + w.caption + " " + fmt(stashDrag.start));
-    callDBus(...LEFT, "stashed", idOf(w));
-}
-
 // ---- wiring -------------------------------------------------------------------------------
 
 function hook(w) {
@@ -518,10 +445,6 @@ function hook(w) {
     hooked.add(w);
 
     if (isLayer(w)) {
-        // first, so a drop into the stash is handled before the window is fitted below
-        w.interactiveMoveResizeStarted.connect(() => stashStarted(w));
-        w.interactiveMoveResizeStepped.connect(() => stashStepped(w));
-        w.interactiveMoveResizeFinished.connect(() => stashFinished(w));
         w.stackingOrderChanged.connect(stackChanged);
         w.minimizedChanged.connect(stackChanged);
         if (pins.size) holdPins();               // a new window: above the pins it is above now
@@ -563,7 +486,6 @@ workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
     if (leftSurface === w) leftSurface = null;
-    if (stashDrag.w === w) { stashDrag.w = null; edgeHold.stop(); stashHover(false); }
     if (pins.delete(w) || aboveByPin.delete(w)) holdPins();
     constraints = constraints.filter(([b, a]) => b !== w && a !== w);
     stackChanged();

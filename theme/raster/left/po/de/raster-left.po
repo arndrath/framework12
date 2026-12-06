@@ -35,17 +35,26 @@ msgstr "Zur Seitenleiste hinzufügen"
 msgid "Release to remove"
 msgstr "Loslassen zum Entfernen"
 
-msgid "Stash"
-msgstr "Ablage"
+msgid "Media"
+msgstr "Medien"
 
-msgid "Drag a window here"
-msgstr "Fenster hierher ziehen"
+msgid "Downloads"
+msgstr "Downloads"
 
-msgid "Group"
-msgstr "Gruppe"
+msgid "Loading"
+msgstr "Lädt"
 
-msgid "Rename group"
-msgstr "Gruppe umbenennen"
+msgid "now"
+msgstr "jetzt"
 
-msgid "Ungroup"
-msgstr "Gruppe auflösen"
+msgid "%1 min"
+msgstr "%1 Min."
+
+msgid "%1 h"
+msgstr "%1 Std."
+
+msgid "%1 d"
+msgstr "%1 T."
+
+msgid "Show in folder"
+msgstr "Im Ordner zeigen"

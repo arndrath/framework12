@@ -29,10 +29,6 @@
 //     setStack(s)          window ids (KWin's internalId), top first, separated by spaces
 //     setStackInfo(i)      1: KWin can hold pinned windows in place (workspace.constrain)
 //     stackRequest() -> s  the order and pins to apply, as JSON; empty if there is nothing
-//     stashArea() -> s     where the stash is, "x y w h" in logical px (empty: bar closed)
-//     stashHover(b)        a dragged window is over the stash: the bar shows its target line
-//     stashed(s)           a window was dropped into the stash (already back in its old place
-//                          and minimised); the bar shows it as a card
 // A change of order or pins is sent by invoking the script's internal shortcut
 // "Raster (internal): apply window order" over kglobalaccel; the script then fetches it with
 // stackRequest(). A KWin script cannot receive D-Bus calls itself.
@@ -40,6 +36,7 @@
 // the gesture call toggle().
 
 #include <QDBusConnection>
+#include <QUrl>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QFile>
@@ -125,7 +122,7 @@ class Left : public QObject
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
-    Q_PROPERTY(bool stashHover READ stashHovered NOTIFY stashHoverChanged)        // a window over the stash
+    Q_PROPERTY(QUrl downloadsUrl READ downloadsUrl CONSTANT)                       // for Widgets.qml
 
 public:
     Left()
@@ -263,6 +260,20 @@ public:
         m_preview->show();
     }
 
+    // ---- widgets ----
+    QUrl downloadsUrl() const
+    {
+        return QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    }
+    // The file manager shows the file selected in its folder (freedesktop FileManager1: Dolphin).
+    Q_INVOKABLE void showInFolder(const QString &url)
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
+                                                        QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowItems"));
+        m << QStringList{url} << QString();
+        QDBusConnection::sessionBus().asyncCall(m);
+    }
+
     Q_INVOKABLE void hidePreview()
     {
         if (m_previewItems.isEmpty() && (!m_preview || !m_preview->isVisible())) return;
@@ -335,24 +346,6 @@ public Q_SLOTS:
         m_canConstrain = canConstrain;
         Q_EMIT stackChanged();
     }
-
-    // ---- stash ----
-    // The bar tells where its stash is, in its own coordinates (the visible part).
-    Q_INVOKABLE void setStashRect(qreal x, qreal y, qreal w, qreal h) { m_stashRect = QRectF(x, y, w, h); }
-    Q_SCRIPTABLE QString stashArea() const
-    {
-        if (!m_open || m_surface.isEmpty() || m_stashRect.isEmpty()) return QString();
-        const QRectF r = m_stashRect.translated(m_surface.topLeft());
-        return QStringLiteral("%1 %2 %3 %4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
-    }
-    Q_SCRIPTABLE void stashHover(bool on)
-    {
-        if (on == m_stashHover) return;
-        m_stashHover = on;
-        Q_EMIT stashHoverChanged();
-    }
-    bool stashHovered() const { return m_stashHover; }
-    Q_SCRIPTABLE void stashed(const QString &id) { Q_EMIT windowStashed(id); }
 
     Q_SCRIPTABLE void surfaceGeometry(int x, int y, int w, int h)
     {
@@ -443,8 +436,6 @@ Q_SIGNALS:
     void stackChanged();
     void pinsChanged();
     void previewChanged();
-    void stashHoverChanged();
-    void windowStashed(const QString &id);       // for Bar.qml
     void rulersChanged();
     void surfaceChanged();
     void markChanged();
@@ -585,8 +576,6 @@ private:
     bool m_canConstrain = true;
     QJsonObject m_request;
     QRect m_surface;
-    QRectF m_stashRect;
-    bool m_stashHover = false;
     QVariantList m_previewItems;
     bool m_open = false;
     bool m_tablet = false;
