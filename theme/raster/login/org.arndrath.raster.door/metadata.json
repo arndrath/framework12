@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [ { "Name": "Arnd Rath" } ],
+        "Description": "Raster: the vault door (dot grid on black, rivets, bolts), for the login screen",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "org.arndrath.raster.door",
+        "License": "GPL-2.0+",
+        "Name": "Raster Door",
+        "Version": "1"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell"
+}

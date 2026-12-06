@@ -17,6 +17,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `rulers/` | Rulers in the frame, top and left, with a pointer mark (see `rulers/README.md`) |
 | `frame/` | `RasterFrame.qml`: dot grid on black, gear as vault door with dial, twinkle, snow – shared by lock screen and login |
 | `lockscreen/` | Lock screen „vault door“ (see `lockscreen/README.md`) |
+| `login/` | Login screen background: the door without the wheel, as a wallpaper plugin for the Plasma Login Manager (see `login/README.md`) |
 
 ## Install (colour scheme)
 

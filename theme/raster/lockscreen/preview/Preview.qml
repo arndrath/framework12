@@ -19,8 +19,7 @@ Window {
 
     property int count: 0
     property real lastKey: 0
-    property string line: new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " · "
-                          + new Date().toLocaleDateString(Qt.locale("de_DE"), "dddd, d. MMMM")
+    property string line: ""
     property color lineColor: frame.topmuted
 
     RasterFrame { id: frame; anchors.fill: parent; dialCount: win.count; snow: false; ambient: false }
@@ -43,11 +42,11 @@ Window {
         [10,   () => { count = 7; lastKey = frame.now() - .3; count = 6; go(); }],
         [10,   () => { count = 7; lastKey = frame.now(); go(); }],
         [90,   () => shot("2-typing", go)],
-        [300,  () => { frame.fail(); go(); }],
+        [300,  () => { frame.fail(); line = "Entsperren fehlgeschlagen"; lineColor = frame.sig; go(); }],
         [200,  () => shot("3-wrong", go)],
-        [900,  () => { count = 0; line = "Entsperren fehlgeschlagen"; lineColor = frame.sig; go(); }],
+        [900,  () => { count = 0; go(); }],
         [300,  () => shot("4-error-line", go)],
-        [10,   () => { line = new Date().toLocaleTimeString(Qt.locale("de_DE"), "HH:mm") + " · Samstag, 5. Dezember"; lineColor = frame.topmuted; count = 9; frame.open(); go(); }],
+        [10,   () => { line = ""; lineColor = frame.topmuted; count = 9; frame.open(); go(); }],
         [200,  () => shot("5-wind-up", go)],
         [400,  () => shot("6-turning", go)],
         [10,   () => Qt.quit()],

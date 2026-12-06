@@ -3,12 +3,12 @@
 The whole screen is the vault door: dot grid on black (exactly the `frame` grid of
 `wallpaper/tools/make_dots.py`: 20 device px at 125 %, from the screen edge), rivets along the edge,
 two bolts on the left, the gear in the middle as the wheel (no spokes, as on the boot screen).
-Below it one quiet line (time · date, or a message) and the password as lit 2×2 dot blocks.
+Below it one quiet line (a message, else empty: no clock) and the password as lit 2×2 dot blocks.
 
 - Typing does not move the wheel; only the password blocks grow.
-- Wrong: the wheel stays still and turns red for a moment, so do the blocks; then one red line.
+- Wrong: the wheel stays still and the whole picture (grid, rivets, bolts, wheel, blocks, line) turns red for a moment, with the red message line.
 - Correct (password or finger): the wheel winds up a little to the left, turns half a revolution
-  and the bolts slide in (≈ 1 s), then the screen unlocks.
+  and the bolts go from the inside out (the dot nearest the wheel first, ≈ 1 s), then the screen unlocks.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).
