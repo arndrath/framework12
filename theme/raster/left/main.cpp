@@ -35,6 +35,10 @@
 //                          to take over from the script before (a reload leaves keep above on)
 //     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
 //                          bar shows where it goes; released there, the script minimises it
+//   from the panel icon (plasmoid, inside plasmashell):
+//     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
+//                          can read them (it owns org.kde.JobViewServer). When the sender goes
+//                          away (plasmashell restarts), the list is emptied.
 // Pins and what the script holds are kept in $XDG_RUNTIME_DIR/raster-left/pins.json, so they
 // survive a restart of raster-left or of the script within the session (window ids are
 // KWin's, they do not outlive the session).
@@ -45,6 +49,8 @@
 // the gesture call toggle().
 
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusServiceWatcher>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDir>
@@ -89,13 +95,18 @@ constexpr int PREVIEW_WIDTH = 320;                  // logical px, the floating 
 // Programs at the top. The four defaults show the job they do, translated; any other program
 // shows its own name from its desktop file. The list lives in ~/.config/rasterleftrc,
 // [Tools] Apps=<desktop file ids>, and is changed from the bar (add, remove, reorder).
-struct Role { const char *app; KLazyLocalizedString label; };
+// "+" (a new window) only where more than one window makes sense: the four defaults say so
+// here; any other program has it if its desktop file has a "new-window" action. Right click on
+// a program switches it ([Tools] Plus= / NoPlus=).
+struct Role { const char *app; KLazyLocalizedString label; bool plus; };
 const Role ROLES[] = {
-    {"org.kde.dolphin", kli18n("Files")},
-    {"org.mozilla.firefox", kli18n("Internet")},
-    {"net.thunderbird.Thunderbird", kli18n("Mail")},
-    {"proton-pass", kli18n("Passwords")},
+    {"org.kde.dolphin", kli18n("Files"), true},
+    {"org.mozilla.firefox", kli18n("Internet"), true},
+    {"net.thunderbird.Thunderbird", kli18n("Mail"), false},
+    {"proton-pass", kli18n("Passwords"), false},
 };
+
+const QStringList NEW_WINDOW_ACTIONS = {QStringLiteral("new-window"), QStringLiteral("NewWindow"), QStringLiteral("new_window")};
 
 bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_LEFT_DEBUG"); return d; }
 
@@ -116,7 +127,7 @@ QStringList execArgs(const QString &exec)
 
 } // namespace
 
-class Left : public QObject
+class Left : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.raster.Left")
@@ -134,6 +145,7 @@ class Left : public QObject
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
+    Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
 
 public:
@@ -145,6 +157,8 @@ public:
         QStringList defaults;
         for (const Role &r : ROLES) defaults << QLatin1String(r.app);
         m_apps = m_settings.value(QStringLiteral("Tools/Apps"), defaults).toStringList();
+        m_plusOn = m_settings.value(QStringLiteral("Tools/Plus")).toStringList();
+        m_plusOff = m_settings.value(QStringLiteral("Tools/NoPlus")).toStringList();
         loadWidgets();
         m_apps.removeAll(QString());
         m_apps.removeDuplicates();
@@ -186,6 +200,7 @@ public:
     QStringList stack() const { return m_stack; }
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
+    QVariantList transfers() const { return m_transfers; }
     bool canConstrain() const { return m_canConstrain; }
 
     // ---- programs at the top ----------------------------------------------------------------
@@ -204,7 +219,7 @@ public:
         const QString path = desktopPath(app);
         if (!path.isEmpty()) {
             KDesktopFile df(path);
-            for (const QString &action : {QStringLiteral("new-window"), QStringLiteral("NewWindow"), QStringLiteral("new_window")}) {
+            for (const QString &action : NEW_WINDOW_ACTIONS) {
                 if (!df.hasActionGroup(action)) continue;
                 const QStringList args = execArgs(df.actionGroup(action).readEntry("Exec"));
                 if (!args.isEmpty() && QProcess::startDetached(args.first(), args.mid(1))) return;
@@ -230,6 +245,18 @@ public:
         return true;
     }
 
+    // "+" for this program on or off (the user's choice, kept over the default)
+    Q_INVOKABLE void setToolPlus(const QString &app, bool on)
+    {
+        m_plusOn.removeAll(app);
+        m_plusOff.removeAll(app);
+        if (on != defaultPlus(app)) (on ? m_plusOn : m_plusOff) << app;
+        m_settings.setValue(QStringLiteral("Tools/Plus"), m_plusOn);
+        m_settings.setValue(QStringLiteral("Tools/NoPlus"), m_plusOff);
+        m_settings.sync();
+        rebuildTools();
+    }
+
     Q_INVOKABLE void removeTool(const QString &app)
     {
         if (m_apps.removeAll(app)) saveTools();
@@ -237,7 +264,7 @@ public:
 
     // ---- widgets -----------------------------------------------------------------------------
     // Every known widget is in the order; a new one (a later version) goes to the end, shown.
-    static QStringList knownWidgets() { return {QStringLiteral("media")}; }
+    static QStringList knownWidgets() { return {QStringLiteral("media"), QStringLiteral("transfers")}; }
     QVariantList widgets() const
     {
         QVariantList out;
@@ -258,6 +285,16 @@ public:
         if (from < 0 || from == to) return;
         m_widgetOrder.move(from, to);
         saveWidgets();
+    }
+
+    // Open a transfer's destination: its folder in the file manager.
+    Q_INVOKABLE void openFolderOf(const QString &url)
+    {
+        QUrl u = QUrl::fromUserInput(url);
+        if (!u.isValid() || u.isEmpty()) return;
+        // a folder as it is; a file (or one that is not there yet): the folder it is in
+        if (!u.isLocalFile() || !QFileInfo(u.toLocalFile()).isDir()) u = u.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
+        QProcess::startDetached(QStringLiteral("xdg-open"), {u.toString()});
     }
 
     // A program's name from its desktop file id ("firefox" -> "Firefox"), for the media widget.
@@ -477,6 +514,30 @@ public Q_SLOTS:
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 
+    Q_SCRIPTABLE void setTransfers(const QString &json)
+    {
+        // whoever sends them: when it leaves the bus, its transfers go too
+        if (calledFromDBus()) {
+            const QString sender = message().service();
+            if (!m_transferWatch) {
+                m_transferWatch = new QDBusServiceWatcher(this);
+                m_transferWatch->setConnection(connection());
+                m_transferWatch->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+                connect(m_transferWatch, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+                    if (m_transfers.isEmpty()) return;
+                    m_transfers.clear();
+                    Q_EMIT transfersChanged();
+                });
+            }
+            m_transferWatch->setWatchedServices({sender});
+        }
+        const QVariantList list = QJsonDocument::fromJson(json.toUtf8()).array().toVariantList();
+        if (list == m_transfers) return;
+        m_transfers = list;
+        if (debug()) qInfo("raster-left: transfers %s", qPrintable(json));
+        Q_EMIT transfersChanged();
+    }
+
     Q_SCRIPTABLE void windowDrag(const QString &id)
     {
         if (id == m_minimizeTarget) return;
@@ -506,6 +567,7 @@ Q_SIGNALS:
     void approachChanged();
     void fullScreenChanged();
     void minimizeTargetChanged();
+    void transfersChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
@@ -524,6 +586,22 @@ private:
         return nullptr;
     }
 
+    static bool defaultPlus(const QString &app)
+    {
+        for (const Role &r : ROLES)
+            if (app == QLatin1String(r.app)) return r.plus;
+        const QString path = desktopPath(app);
+        if (path.isEmpty()) return false;
+        KDesktopFile df(path);
+        for (const QString &action : NEW_WINDOW_ACTIONS)
+            if (df.hasActionGroup(action)) return true;
+        return false;
+    }
+    bool hasPlus(const QString &app) const
+    {
+        return m_plusOn.contains(app) || (!m_plusOff.contains(app) && defaultPlus(app));
+    }
+
     void rebuildTools()
     {
         m_tools.clear();
@@ -537,7 +615,8 @@ private:
             if (label.isEmpty()) label = df.readName();
             const QString icon = df.readIcon();
             m_tools.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("app"), app},
-                                       {QStringLiteral("icon"), icon.isEmpty() ? app : icon}});
+                                       {QStringLiteral("icon"), icon.isEmpty() ? app : icon},
+                                       {QStringLiteral("plus"), hasPlus(app)}});
         }
         Q_EMIT toolsChanged();
     }
@@ -685,11 +764,14 @@ private:
     QStringList m_widgetOrder, m_widgetsHidden;
     int m_width = DEFAULT_WIDTH;
     QStringList m_apps;
+    QStringList m_plusOn, m_plusOff;                 // "+" switched by the user ([Tools] Plus / NoPlus)
     QVariantList m_tools;
     QStringList m_stack;
     QStringList m_pins;
     QStringList m_held, m_above;                   // what the KWin script holds (setPinHold)
     QString m_minimizeTarget;
+    QVariantList m_transfers;
+    QDBusServiceWatcher *m_transferWatch = nullptr;
     bool m_canConstrain = true;
     QJsonObject m_request;
     QRect m_surface;
