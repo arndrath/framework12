@@ -1,12 +1,20 @@
-// Raster Left: content of the left bar. Texts in English, translated with KI18n (po/).
-// It is frame (black); entries in Glass TTY, labels in
-// IBM Plex Mono capitals. No boxes, corners 0, hints only on hover.
+// Raster Left: content of the left bar. It is frame (black); entries in Glass TTY, labels in
+// IBM Plex Mono capitals. No boxes, corners 0, hints only on hover. Texts in English,
+// translated with KI18n (po/).
 //
-// "rasterLeft" is the C++ object (main.cpp): open, barWidth, tools, launch().
+//   top       the user's programs (Files, Internet, Mail, Passwords to start with), each with
+//             its open windows as indented rows under it; "+" on hover opens a new window.
+//             Add (right click on a window, or drop a .desktop file / launcher entry), remove
+//             (drag it out of the bar, or right click), reorder (drag).
+//   Windows   all windows as layers, in stacking order, top = front. The active one rises to
+//             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//   preview   live previews of the hovered entry float right of the bar (Preview.qml).
+//
+// "rasterLeft" is the C++ object (main.cpp).
 import QtQuick
+import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
 import org.kde.taskmanager as TaskManager
-import org.kde.pipewire as PipeWire
 
 Rectangle {
     id: root
@@ -16,9 +24,10 @@ Rectangle {
     readonly property color ink: "#f2f2f2"       // text in the frame (topink)
     readonly property color quiet: "#8a8a8a"     // topmuted
     readonly property color quieter: "#5a5a5a"
-    readonly property color line: "#262626"
+    readonly property color line: "#262626"     // topline
     readonly property int pad: 16
     readonly property int rowHeight: 28
+    readonly property int subHeight: 24
     readonly property string entryFont: "Glass TTY VT220"   // pixel font, sharp at 16 logical px (20 device px)
     readonly property string labelFont: "IBM Plex Mono"
     readonly property int iconSize: 16
@@ -27,9 +36,6 @@ Rectangle {
     readonly property int slideDuration: Kirigami.Units.longDuration
     readonly property bool animate: slideDuration > 1
 
-    // The window entry that is active now (a delegate in the list), or null.
-    property Item activeTask: null
-
     // Fine line on the right edge, towards the paper.
     Rectangle {
         anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
@@ -37,6 +43,8 @@ Rectangle {
         color: root.line
         z: 10
     }
+
+    // ---- windows ------------------------------------------------------------------------------
 
     TaskManager.TasksModel {
         id: tasks
@@ -47,14 +55,93 @@ Rectangle {
         filterByActivity: false
     }
 
-    // First window of a program, or -1.
-    function taskOf(app) {
+    // All windows, front first: [{row, id, app, title, appName, active, minimized, w, h}].
+    // The order is KWin's stacking order (rasterLeft.stack, from the KWin script), minimised
+    // windows after the visible ones; windows it has not reported yet go to the end.
+    property var wins: []
+    property var rankOf: ({})                    // window id -> place in wins
+
+    function refresh() {
+        const R = TaskManager.AbstractTasksModel
+        const list = []
         for (let i = 0; i < tasks.count; ++i) {
             const idx = tasks.index(i, 0)
-            if (tasks.data(idx, TaskManager.AbstractTasksModel.AppId) === app) return i
+            const ids = tasks.data(idx, R.WinIdList)
+            if (!ids || !ids.length) continue
+            const g = tasks.data(idx, R.Geometry)
+            list.push({ row: i, id: String(ids[0]), app: tasks.data(idx, R.AppId) || "",
+                        title: tasks.data(idx, Qt.DisplayRole) || "", appName: tasks.data(idx, R.AppName) || "",
+                        active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
+                        w: g ? g.width : 16, h: g ? g.height : 10 })
         }
-        return -1
+        const stack = rasterLeft.stack
+        // Minimised windows keep their place in KWin's stack (minimising does not lower them),
+        // but nothing of them is in front: they come after the visible ones, in stack order.
+        const place = w => { const p = stack.indexOf(w.id); return (p < 0 ? 1e4 : p) + (w.minimized ? 1e5 : 0) }
+        list.sort((a, b) => place(a) - place(b) || a.row - b.row)
+        const ranks = {}
+        list.forEach((w, n) => ranks[w.id] = n)
+        wins = list
+        rankOf = ranks
     }
+    Connections {
+        target: tasks
+        function onDataChanged() { Qt.callLater(root.refresh) }
+        function onRowsInserted() { Qt.callLater(root.refresh) }
+        function onRowsRemoved() { Qt.callLater(root.refresh) }
+        function onModelReset() { Qt.callLater(root.refresh) }
+        function onRowsMoved() { Qt.callLater(root.refresh) }
+    }
+    Connections {
+        target: rasterLeft
+        function onStackChanged() { root.refresh() }
+    }
+    Component.onCompleted: refresh()
+
+    function windowsOf(app) { return wins.filter(w => w.app === app) }
+    function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
+
+    // ---- hover previews -----------------------------------------------------------------------
+
+    // One owner at a time: the entry under the pointer. After a short rest its previews show;
+    // leaving all entries hides them (and ends the streams).
+    property Item previewOwner: null
+    property var previewItems: []
+    function hovering(entry, items) {
+        if (dragging) return
+        previewOwner = entry
+        previewItems = items
+        previewLeave.stop()
+        previewRest.restart()
+    }
+    function leaving(entry) {
+        if (previewOwner === entry) previewLeave.restart()
+    }
+    Timer {
+        id: previewRest
+        interval: 400
+        onTriggered: {
+            if (!root.previewOwner || !rasterLeft.open || root.dragging) return
+            const p = root.previewOwner.mapToItem(root, 0, 0)
+            rasterLeft.showPreview(root.previewItems.map(w => ({ id: w.id, width: w.w, height: w.h })), p.y)
+        }
+    }
+    Timer {
+        id: previewLeave
+        interval: 120
+        onTriggered: { root.previewOwner = null; previewRest.stop(); rasterLeft.hidePreview() }
+    }
+    // RASTER_LEFT_PREVIEW_TEST=n: the previews of the first n windows, without hovering.
+    Timer {
+        running: previewTest > 0 && rasterLeft.open
+        interval: 1500
+        onTriggered: rasterLeft.showPreview(root.wins.slice(0, previewTest).map(w => ({ id: w.id, width: w.w, height: w.h })), root.rowHeight)
+    }
+    function noPreview() { previewOwner = null; previewRest.stop(); previewLeave.stop(); rasterLeft.hidePreview() }
+
+    // ---- pieces -------------------------------------------------------------------------------
+
+    property bool dragging: toolDrag.active || layerDrag.wid !== ""
 
     component Label: Text {
         color: root.quiet
@@ -64,35 +151,41 @@ Rectangle {
         font.capitalization: Font.AllUppercase
     }
 
-    // One entry: an optional program icon, a word in Glass TTY, a hint on the right that fades in
-    // on hover. The active line is not part of the entry: it is one line for the whole list that
-    // glides to the active entry (activeLine below).
+    // One entry: optional icon, a word in Glass TTY, a hint that fades in on hover, and on the
+    // right a reserved place for "+" or the pin, so nothing moves when they appear.
     component Entry: Item {
         id: entry
         property alias text: word.text
         property string icon: ""
         property string hint: ""
-        property bool active: false
+        property int indent: 0
         property bool minimized: false
+        property bool bright: false
+        property bool plus: false                // "+" on hover (programs at the top)
+        property bool pinnable: false            // pin on hover (layers)
+        property bool pinned: false
         readonly property bool hovered: mouse.containsMouse
+        property alias mouseArea: mouse
         signal clicked(int button)
+        signal plusClicked()
+        signal pinClicked()
         width: parent ? parent.width : 0
         height: root.rowHeight
 
-        // Marker on the left edge: dotted = there but not visible (minimised).
+        // dotted = there but not visible (minimised)
         Column {
-            visible: entry.minimized && !entry.active
-            x: 0; spacing: 2
+            visible: entry.minimized
+            x: entry.indent; spacing: 2
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: Math.floor(root.rowHeight / 4)
+                model: Math.floor(entry.height / 4)
                 Rectangle { width: 2; height: 2; color: root.quiet }
             }
         }
         Kirigami.Icon {
             id: glyph
             visible: entry.icon !== ""
-            anchors { left: parent.left; leftMargin: root.pad; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: root.pad + entry.indent; verticalCenter: parent.verticalCenter }
             width: visible ? root.iconSize : 0; height: root.iconSize
             source: entry.icon
             // YAMIS is monochrome (ColorScheme-Text). Outside Plasma's own theme it would take the
@@ -102,28 +195,113 @@ Rectangle {
         }
         Text {
             id: word
-            anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0; right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            color: entry.hovered || entry.active ? root.ink : root.quiet
+            anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0
+                      right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            color: entry.hovered || entry.bright ? root.ink : root.quiet
             font.family: root.entryFont
-            font.pixelSize: 16
+            font.pixelSize: entry.height < root.rowHeight ? 14 : 16
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
         }
         Label {
             id: hintText
-            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+            anchors { right: side.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
             text: entry.hint
             width: entry.hovered && text ? implicitWidth : 0
             opacity: entry.hovered ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }
+        // reserved place on the right: "+" or the pin
+        Item {
+            id: side
+            anchors { right: parent.right; rightMargin: root.pad - 4; verticalCenter: parent.verticalCenter }
+            width: entry.plus || entry.pinnable ? 20 : 0
+            height: 20
+            Text {
+                visible: entry.plus
+                anchors.centerIn: parent
+                text: "+"
+                color: plusMouse.containsMouse ? root.ink : root.quiet
+                opacity: entry.hovered || plusMouse.containsMouse ? 1 : 0
+                font.family: root.entryFont
+                font.pixelSize: 16
+            }
+            Kirigami.Icon {
+                visible: entry.pinnable
+                anchors.centerIn: parent
+                width: 14; height: 14
+                source: "window-pin"
+                isMask: true
+                color: entry.pinned || pinMouse.containsMouse ? root.ink : root.quiet
+                opacity: entry.pinned || entry.hovered || pinMouse.containsMouse ? 1 : 0
+            }
+        }
         MouseArea {
             id: mouse
             anchors.fill: parent
             hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             onClicked: e => entry.clicked(e.button)
         }
+        // above the entry's own mouse area, so "+" and the pin take their clicks
+        MouseArea {
+            id: plusMouse
+            enabled: entry.plus
+            anchors.fill: side
+            hoverEnabled: true
+            onClicked: entry.plusClicked()
+        }
+        MouseArea {
+            id: pinMouse
+            enabled: entry.pinnable
+            anchors.fill: side
+            hoverEnabled: true
+            onClicked: entry.pinClicked()
+        }
     }
+
+    // Context menu: floats like a tooltip (allowed), black, a fine line around it, no corners.
+    QQC.Popup {
+        id: menu
+        property var actions: []                 // [{text, run}]
+        padding: 1
+        background: Rectangle { color: "#000000"; border.color: root.line; border.width: 1 }
+        contentItem: Column {
+            Repeater {
+                model: menu.actions
+                delegate: Item {
+                    required property var modelData
+                    width: Math.max(180, label.implicitWidth + 2 * root.pad)
+                    height: root.rowHeight
+                    Text {
+                        id: label
+                        x: root.pad
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.text
+                        color: area.containsMouse ? root.ink : root.quiet
+                        font.family: root.entryFont
+                        font.pixelSize: 16
+                    }
+                    MouseArea {
+                        id: area
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: { menu.close(); modelData.run() }
+                    }
+                }
+            }
+        }
+        function openAt(item, actions) {
+            if (!actions.length) return
+            root.noPreview()
+            menu.actions = actions
+            const p = item.mapToItem(root, item.mouseArea.mouseX, item.mouseArea.mouseY)
+            menu.x = Math.min(p.x, root.width - 182)
+            menu.y = Math.min(p.y, root.height - actions.length * root.rowHeight - 2)
+            menu.open()
+        }
+    }
+
+    // ---- content ------------------------------------------------------------------------------
 
     Flickable {
         id: flick
@@ -131,113 +309,317 @@ Rectangle {
         contentHeight: column.height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        interactive: !root.dragging
 
         Column {
             id: column
             width: flick.width
             spacing: 0
 
-            // 1. Tools, without a label, like the top entries in Claude's sidebar
-            Repeater {
-                model: rasterLeft.tools
-                delegate: Entry {
-                    required property var modelData
-                    text: modelData.label
-                    icon: modelData.icon || ""
-                    hint: tasks.count >= 0 && root.taskOf(modelData.app) >= 0 ? i18n("switch") : i18n("start")
-                    onClicked: {
-                        const i = root.taskOf(modelData.app)
-                        if (i >= 0) tasks.requestActivate(tasks.index(i, 0))
-                        else rasterLeft.launch(modelData.app)
+            // 1. Programs at the top, without a label (like the top entries in Claude's sidebar)
+            Item {
+              id: toolBox
+              width: parent.width
+              height: toolColumn.height
+              Column {
+                id: toolColumn
+                width: parent.width
+
+                Repeater {
+                    id: toolRepeater
+                    model: rasterLeft.tools
+                    delegate: Column {
+                        id: tool
+                        required property var modelData
+                        required property int index
+                        readonly property var own: root.windowsOf(modelData.app)
+                        width: toolColumn.width
+                        opacity: toolDrag.app === modelData.app && toolDrag.active ? (toolDrag.outside ? 0.25 : 0.5) : 1
+
+                        Entry {
+                            id: head
+                            text: tool.modelData.label
+                            icon: tool.modelData.icon || ""
+                            plus: true
+                            bright: tool.own.some(w => w.active)
+                            onHoveredChanged: hovered ? root.hovering(head, tool.own) : root.leaving(head)
+                            onPlusClicked: rasterLeft.launchNew(tool.modelData.app)
+                            onClicked: button => {
+                                if (button === Qt.RightButton) {
+                                    menu.openAt(head, [{ text: i18n("Remove from sidebar"), run: () => rasterLeft.removeTool(tool.modelData.app) }])
+                                } else if (button === Qt.LeftButton && !toolDrag.moved) {
+                                    if (tool.own.length) root.activate(tool.own[0])   // the one in front
+                                    else rasterLeft.launch(tool.modelData.app)
+                                }
+                            }
+                            // drag: reorder within the top, or out of the bar to remove
+                            Connections {
+                                target: head.mouseArea
+                                function onPressed(e) { if (e.button === Qt.LeftButton) toolDrag.press(tool, head.mouseArea, e) }
+                                function onPositionChanged(e) { if (head.mouseArea.pressed) toolDrag.move(head.mouseArea, e) }
+                                function onReleased(e) { if (e.button === Qt.LeftButton) toolDrag.release() }
+                                function onCanceled() { toolDrag.cancel() }
+                            }
+                        }
+                        // its windows, indented
+                        Repeater {
+                            model: tool.own
+                            delegate: Entry {
+                                id: sub
+                                required property var modelData
+                                height: root.subHeight
+                                indent: root.iconSize + 8
+                                text: modelData.title
+                                bright: modelData.active
+                                minimized: modelData.minimized
+                                onHoveredChanged: hovered ? root.hovering(sub, [modelData]) : root.leaving(sub)
+                                onClicked: button => {
+                                    const idx = tasks.index(modelData.row, 0)
+                                    if (button === Qt.MiddleButton) tasks.requestClose(idx)
+                                    else if (button === Qt.LeftButton) tasks.requestActivate(idx)
+                                }
+                            }
+                        }
+                    }
+                }
+
+              }
+                // A program dropped here from KRunner, the application menu or Dolphin (.desktop)
+                DropArea {
+                    id: dropper
+                    anchors.fill: parent
+                    property int at: -1
+                    onPositionChanged: drag => at = toolDrag.indexAt(drag.y)
+                    onEntered: drag => { at = toolDrag.indexAt(drag.y); drag.accept(Qt.CopyAction) }
+                    onExited: at = -1
+                    onDropped: drop => {
+                        const candidates = (drop.urls || []).map(u => String(u))
+                        if (drop.hasText) candidates.push(drop.text)
+                        for (const c of candidates) if (rasterLeft.addTool(c, at)) break
+                        at = -1
+                        drop.accept(Qt.CopyAction)
                     }
                 }
             }
 
             Item { width: 1; height: root.pad }
 
-            // 2. Open windows
+            // 2. Windows, as layers
             Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
-            Repeater {
-                model: tasks
-                delegate: Column {
-                    id: task
-                    required property var model
-                    required property int index
-                    width: column.width
+            Item {
+                id: layers
+                width: parent.width
+                height: root.wins.length * root.rowHeight
 
-                    // Tell the list which entry is active. Losing it is checked a moment later:
-                    // the new window may report itself after the old one let go, and the line
-                    // must glide from the old entry, not vanish in between.
-                    readonly property bool isActive: model.IsActive === true
-                    onIsActiveChanged: {
-                        if (isActive) root.activeTask = task
-                        else Qt.callLater(() => { if (root.activeTask === task && !task.isActive) root.activeTask = null })
-                    }
-                    Component.onCompleted: if (isActive) root.activeTask = task
-                    Component.onDestruction: if (root.activeTask === task) root.activeTask = null
-
-                    Entry {
-                        id: row
-                        text: task.model.display
-                        hint: task.model.AppName || ""
-                        active: task.isActive
-                        minimized: task.model.IsMinimized === true
-                        onClicked: button => {
-                            const idx = tasks.index(task.index, 0)
-                            if (button === Qt.MiddleButton) tasks.requestClose(idx)
-                            else if (task.model.IsActive && !task.model.IsMinimized) tasks.requestToggleMinimized(idx)
-                            else tasks.requestActivate(idx)
+                Repeater {
+                    model: tasks
+                    delegate: Item {
+                        id: layer
+                        required property var model
+                        required property int index
+                        readonly property string wid: model.WinIdList && model.WinIdList.length ? String(model.WinIdList[0]) : ""
+                        readonly property int rank: root.rankOf[wid] !== undefined ? root.rankOf[wid] : -1
+                        readonly property bool isActive: model.IsActive === true
+                        readonly property bool pinned: rasterLeft.pins.indexOf(wid) >= 0
+                        readonly property bool held: layerDrag.wid === wid
+                        // where it is shown: its place, or shifted to make room for a dragged layer
+                        readonly property int shown: {
+                            if (layerDrag.wid === "" || held) return rank
+                            let r = rank
+                            if (r > layerDrag.from) r -= 1
+                            if (r >= layerDrag.to) r += 1
+                            return r
                         }
-                    }
+                        visible: rank >= 0
+                        width: layers.width
+                        height: root.rowHeight
+                        z: held ? 2 : 1
+                        y: held ? layerDrag.y : shown * root.rowHeight
+                        Behavior on y {
+                            enabled: root.animate && !layer.held
+                            NumberAnimation { duration: root.slideDuration; easing.type: Easing.OutCubic }
+                        }
 
-                    // Live preview on hover, only while the bar is open: the stream ends as soon
-                    // as the pointer leaves or the bar closes.
-                    Timer { id: dwell; interval: 400; running: row.hovered }
-                    Loader {
-                        active: rasterLeft.open && (previewTest || (row.hovered && !dwell.running))
-                        visible: active
-                        width: parent.width
-                        sourceComponent: Item {
-                            width: task.width
-                            height: 140 + root.pad / 2
-                            TaskManager.ScreencastingRequest {
-                                id: request
-                                uuid: task.model.WinIdList && task.model.WinIdList.length ? task.model.WinIdList[0] : ""
+                        onIsActiveChanged: {
+                            if (isActive) root.activeLayer = layer
+                            else Qt.callLater(() => { if (root.activeLayer === layer && !layer.isActive) root.activeLayer = null })
+                        }
+                        Component.onCompleted: if (isActive) root.activeLayer = layer
+                        Component.onDestruction: if (root.activeLayer === layer) root.activeLayer = null
+
+                        Entry {
+                            id: row
+                            text: layer.model.display
+                            hint: layer.model.AppName || ""
+                            bright: layer.isActive
+                            minimized: layer.model.IsMinimized === true
+                            pinnable: true
+                            pinned: layer.pinned
+                            onHoveredChanged: {
+                                const w = root.wins[layer.rank]
+                                if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
                             }
-                            PipeWire.PipeWireSourceItem {
-                                x: root.pad; width: parent.width - 2 * root.pad; height: 140
-                                nodeId: request.nodeId
-                                visible: nodeId > 0          // not "ready": it only gets ready while visible
+                            onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
+                            onClicked: button => {
+                                if (layerDrag.moved) return
+                                const idx = tasks.index(layer.index, 0)
+                                if (button === Qt.MiddleButton) tasks.requestClose(idx)
+                                else if (button === Qt.RightButton) {
+                                    const app = layer.model.AppId || ""
+                                    if (app && !rasterLeft.hasTool(app))
+                                        menu.openAt(row, [{ text: i18n("Add to sidebar"), run: () => rasterLeft.addTool(app, -1) }])
+                                }
+                                else if (layer.isActive && !layer.model.IsMinimized) tasks.requestToggleMinimized(idx)
+                                else tasks.requestActivate(idx)
+                            }
+                            Connections {
+                                target: row.mouseArea
+                                function onPressed(e) { if (e.button === Qt.LeftButton && !layer.pinned) layerDrag.press(layer, row.mouseArea, e) }
+                                function onPositionChanged(e) { if (row.mouseArea.pressed) layerDrag.move(row.mouseArea, e) }
+                                function onReleased(e) { if (e.button === Qt.LeftButton) layerDrag.release() }
+                                function onCanceled() { layerDrag.cancel() }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // The active line: solid, on the left edge of the active window entry. When another
-        // window becomes active it glides there on the y axis. It appears in place (no glide
-        // from where an earlier one was), and jumps under reduced motion.
-        Rectangle {
-            id: activeLine                               // in the flickable's content, like column (y 0)
-            x: 0; width: 2; height: root.rowHeight
-            color: root.ink
-            visible: root.activeTask !== null
-            readonly property real target: root.activeTask ? root.activeTask.y : -1
-            property bool placed: false                  // false: the next place is taken at once
-            onTargetChanged: {
-                if (target < 0) { placed = false; return }
-                if (placed && root.animate) {
-                    slide.to = target
-                    slide.restart()                      // from where it is now, also mid-way
-                } else {
-                    slide.stop()
-                    y = target
-                    placed = true
+                // The active line: solid, on the left edge of the active layer. When another
+                // window becomes active, the line glides from where it is to that layer, while
+                // the layer itself rises to the top: the line catches it on its way. It appears
+                // in place when no window was active, and jumps under reduced motion.
+                Rectangle {
+                    id: activeLine
+                    x: 0; width: 2; height: root.rowHeight
+                    z: 3
+                    color: root.ink
+                    property Item target: null
+                    property real fromY: 0
+                    property real p: 1
+                    visible: target !== null
+                    y: target ? fromY + (target.y - fromY) * p : 0
+                    NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
             }
-            NumberAnimation on y { id: slide; running: false; duration: root.slideDuration; easing.type: Easing.OutCubic }
         }
+    }
+
+    property Item activeLayer: null
+    onActiveLayerChanged: {
+        const l = activeLine
+        if (!activeLayer) { l.target = null; return }
+        const wasShown = l.target !== null
+        l.fromY = wasShown ? l.y : activeLayer.y
+        l.target = activeLayer
+        if (wasShown && root.animate) catchUp.restart()
+        else { catchUp.stop(); l.p = 1 }
+    }
+
+    // ---- dragging -----------------------------------------------------------------------------
+
+    // Layers: press and move vertically. The others make room; on release the new order goes to
+    // KWin. Dragged to the very top, the window becomes active; elsewhere the focus stays.
+    QtObject {
+        id: layerDrag
+        property string wid: ""                 // the dragged window
+        property Item item: null
+        property int from: -1
+        property int to: -1
+        property real y: 0
+        property real pressY: 0
+        property real startY: 0
+        property bool moved: false
+        function press(layer, mouse, e) {
+            item = layer; moved = false
+            pressY = mouse.mapToItem(layers, e.x, e.y).y
+            startY = layer.y
+        }
+        function move(mouse, e) {
+            if (!item) return
+            const py = mouse.mapToItem(layers, e.x, e.y).y
+            if (!moved && Math.abs(py - pressY) < 6) return
+            if (!moved) { moved = true; root.noPreview(); from = item.rank; wid = item.wid }
+            const n = root.wins.length
+            y = Math.max(0, Math.min((n - 1) * root.rowHeight, startY + py - pressY))
+            to = Math.round(y / root.rowHeight)
+        }
+        function release() {
+            if (moved && wid !== "") {
+                const target = wid
+                const order = root.wins.map(w => w.id).filter(w => w !== target)
+                order.splice(to, 0, target)
+                const top = to === 0
+                wid = ""                                // back to its place; it glides from here
+                if (to !== from) rasterLeft.requestOrder(order, top ? target : "")
+            }
+            item = null
+            Qt.callLater(() => layerDrag.moved = false)
+        }
+        function cancel() { wid = ""; item = null; moved = false }
+    }
+
+    // Programs at the top: drag to reorder (a line shows where it goes), or out of the bar to
+    // remove it. The pointer stays with the bar while the button is held, also outside it.
+    QtObject {
+        id: toolDrag
+        property string app: ""
+        property Item mouseArea: null
+        property real pressY: 0
+        property bool active: false
+        property bool moved: false
+        property bool outside: false
+        property int at: -1
+        function indexAt(y) {               // y in toolColumn
+            for (let i = 0; i < toolRepeater.count; ++i) {
+                const t = toolRepeater.itemAt(i)
+                if (t && y < t.y + root.rowHeight / 2) return i
+            }
+            return toolRepeater.count
+        }
+        function press(tool, mouse, e) {
+            app = tool.modelData.app; mouseArea = mouse; moved = false; outside = false
+            pressY = mouse.mapToItem(toolColumn, e.x, e.y).y
+        }
+        function move(mouse, e) {
+            if (app === "") return
+            const p = mouse.mapToItem(root, e.x, e.y)
+            const py = mouse.mapToItem(toolColumn, e.x, e.y).y
+            if (!moved && Math.abs(py - pressY) < 6 && p.x >= 0 && p.x <= root.width) return
+            if (!moved) { moved = true; active = true; root.noPreview() }
+            outside = p.x < 0 || p.x > root.width
+            at = outside ? -1 : indexAt(py)
+        }
+        function release() {
+            if (active) {
+                const own = rasterLeft.tools.findIndex(t => t.app === app)
+                if (outside) rasterLeft.removeTool(app)
+                else if (at >= 0 && own >= 0) rasterLeft.moveTool(app, at > own ? at - 1 : at)
+            }
+            app = ""; active = false; outside = false; at = -1
+            Qt.callLater(() => toolDrag.moved = false)
+        }
+        function cancel() { app = ""; active = false; moved = false; outside = false; at = -1 }
+    }
+
+    // Where a program goes: a solid line between the entries (drag within the top or drop).
+    Rectangle {
+        readonly property int at: toolDrag.active ? toolDrag.at : dropper.at
+        visible: at >= 0
+        x: root.pad; width: root.width - 2 * root.pad; height: 1
+        color: root.ink
+        y: {
+            if (at < 0) return 0
+            const t = toolRepeater.itemAt(Math.min(at, toolRepeater.count - 1))
+            const ty = !t ? 0 : at < toolRepeater.count ? t.y : t.y + t.height
+            return toolColumn.mapToItem(root, 0, ty).y
+        }
+    }
+    // Dragged out of the bar: what will happen, shown where the pointer left it.
+    Label {
+        visible: toolDrag.outside
+        x: root.pad
+        y: toolColumn.mapToItem(root, 0, toolColumn.height).y
+        text: i18n("Release to remove")
+        color: root.ink
     }
 
     // Hint at the bottom, only while the pointer is over the bar.
@@ -253,5 +635,11 @@ Rectangle {
             opacity: barHover.hovered ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }
+    }
+
+    // The bar closes: no previews, no drags.
+    Connections {
+        target: rasterLeft
+        function onOpenChanged() { if (!rasterLeft.open) { root.noPreview(); layerDrag.cancel(); toolDrag.cancel() } }
     }
 }

@@ -8,6 +8,8 @@
 // 4. KRunner always opens in the middle of the screen, right under the top bar, instead of the
 //    middle of the free area.
 // 6. Left bar (Block 4): the shortcut Meta+Backspace toggles it over D-Bus (org.raster.Left).
+// 7. Layers (Block 4, A2): the bar lists the windows in stacking order. This script tells it the
+//    order, applies a new order or pins it asks for, and holds pinned windows in place.
 // 5. Rulers (Block 2): the rulers are drawn by raster-rulers (theme/raster/rulers), a layer-shell
 //    client that cannot see the pointer or learn where KWin put it. This script tells it where
 //    its reserves are, where the pointer is and whether a full-screen window is up; it keeps
@@ -302,11 +304,133 @@ registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backsp
 // The top left screen corner is handled by the panel icon (org.arndrath.rasterleft) from the
 // pointer position: a KWin screen edge here would show KDE's glow in the corner.
 
+// ---- 7. layers: stacking order for the left bar ---------------------------------------------
+//
+// The bar shows every normal window as a layer, front first. The script sends the order
+// (KWin's internalId of each window, top first) whenever it changes. A KWin script cannot
+// receive D-Bus calls, so the bar asks the other way round: it invokes the internal shortcut
+// below (no key), and the script fetches the request with stackRequest() and applies it:
+//   order     window ids, top first: raised from the bottom up, so they end up in that order
+//   activate  a window dragged to the very top becomes active; elsewhere the focus stays
+//   pins      pinned windows. A pinned window keeps its place in the stack: every other window
+//             of its layer that is below it now must stay below it, every one above stays
+//             above (workspace.constrain). Activating a window lifts it only up to just under a
+//             pin. A pin on the window in front is "keep above".
+// Without workspace.constrain (a later KWin may drop it) a pin is only a place in the bar's
+// list, and the window in front still goes to "keep above"; one line goes to the journal.
+
+const canConstrain = typeof workspace.constrain === "function" && typeof workspace.unconstrain === "function";
+if (!canConstrain) console.warn("raster: workspace.constrain is missing in this KWin; pinned layers keep only their place in the list");
+
+let pins = new Set();             // pinned windows
+const aboveByPin = new Set();     // windows the script set to "keep above" for a pin
+let constraints = [];             // [below, above] pairs the script has set
+
+function isLayer(w) {
+    return w && !w.deleted && (w.normalWindow || w.dialog) && !w.skipTaskbar && !isRuler(w) && w.resourceClass !== "raster-left";
+}
+function idOf(w) { return w.internalId.toString(); }
+function layersTopFirst() { return workspace.stackingOrder.filter(isLayer).reverse(); }
+
+let lastStack = "";
+const stackTimer = new QTimer();
+stackTimer.singleShot = true;
+stackTimer.interval = 0;
+stackTimer.timeout.connect(() => {
+    const s = layersTopFirst().map(idOf).join(" ");
+    if (s === lastStack) return;
+    lastStack = s;
+    callDBus(...LEFT, "setStack", s);
+});
+function stackChanged() { stackTimer.start(); }
+
+function byId() {
+    const m = new Map();
+    for (const w of workspace.windowList()) if (isLayer(w)) m.set(idOf(w), w);
+    return m;
+}
+
+function unconstrainAll() {
+    if (canConstrain) for (const [below, above] of constraints) if (!below.deleted && !above.deleted) workspace.unconstrain(below, above);
+    constraints = [];
+}
+
+// Hold every pinned window where it is now, relative to the other windows of its layer.
+function holdPins() {
+    unconstrainAll();
+    for (const w of [...pins]) if (w.deleted) pins.delete(w);
+    if (!canConstrain || !pins.size) return;
+    const order = workspace.stackingOrder.filter(isLayer);       // bottom first
+    for (const p of pins) {
+        const at = order.indexOf(p);
+        order.forEach((w, n) => {
+            if (w === p || w.layer !== p.layer || pins.has(w)) return;
+            const pair = n < at ? [w, p] : [p, w];
+            workspace.constrain(pair[0], pair[1]);
+            constraints.push(pair);
+        });
+    }
+}
+
+function setPins(ids) {
+    const all = byId();
+    const next = new Set(ids.map(id => all.get(id)).filter(w => !!w));
+    const top = layersTopFirst()[0];
+    for (const w of next) {
+        if (pins.has(w)) continue;
+        if (w === top && !w.keepAbove) { w.keepAbove = true; aboveByPin.add(w); }   // pinned in front
+    }
+    for (const w of pins) {
+        if (next.has(w)) continue;
+        if (aboveByPin.delete(w) && !w.deleted) w.keepAbove = false;
+    }
+    pins = next;
+    holdPins();
+}
+
+function applyRequest(json) {
+    if (!json) return;
+    let req;
+    try { req = JSON.parse(json); } catch (e) { console.warn("raster: bad window order request: " + e); return; }
+    const all = byId();
+    if (Array.isArray(req.order)) {
+        // The order from the bar is the user's: pinned windows included, they are held again
+        // at their new place right after.
+        unconstrainAll();
+        const wins = req.order.map(id => all.get(id)).filter(w => !!w);
+        for (let i = wins.length - 1; i >= 0; --i) workspace.raiseWindow(wins[i]);   // bottom up
+        log("order " + wins.map(w => w.resourceClass).join(" > "));
+    }
+    if (Array.isArray(req.pins)) setPins(req.pins); else holdPins();
+    const a = req.activate ? all.get(req.activate) : null;
+    if (a) workspace.activeWindow = a;
+    stackChanged();
+}
+
+// Also the bar's way to ask for the current state when it starts: then the request is empty,
+// and the order, what KWin can do and where raster-left is go out again.
+registerShortcut("RasterApplyWindowOrder", "Raster (internal): apply window order", "", () => {
+    lastStack = "";
+    callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
+    reportRulers();                              // also where raster-left is (surfaceGeometry)
+    callDBus(...LEFT, "stackRequest", applyRequest);
+    stackChanged();
+});
+
+callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
+
 // ---- wiring -------------------------------------------------------------------------------
 
 function hook(w) {
     if (hooked.has(w)) return;
     hooked.add(w);
+
+    if (isLayer(w)) {
+        w.stackingOrderChanged.connect(stackChanged);
+        w.minimizedChanged.connect(stackChanged);
+        if (pins.size) holdPins();               // a new window: above the pins it is above now
+        stackChanged();
+    }
 
     if (isKRunner(w)) {
         // KRunner grows and shrinks with its results and positions itself each time it opens.
@@ -343,6 +467,9 @@ workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
     if (leftSurface === w) leftSurface = null;
+    if (pins.delete(w) || aboveByPin.delete(w)) holdPins();
+    constraints = constraints.filter(([b, a]) => b !== w && a !== w);
+    stackChanged();
     saved.delete(w);
     sideClosed(w);
     rulerHidden(w);

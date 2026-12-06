@@ -1,4 +1,4 @@
-// Raster Left: the left bar of the Raster desktop (Block 4, PR A).
+// Raster Left: the left bar of the Raster desktop (Block 4, PR A + A2).
 //
 // A layer-shell surface on the left edge of eDP-1, below the top bar, down to the bottom edge.
 // Open, it reserves its width (exclusive zone); closed, it is gone: no strip, no zone. The
@@ -6,28 +6,37 @@
 // like the kitty side on the right. KWin sees a window come and go; the KWin script "raster"
 // makes room for it and the effect "rasterslide" slides it in and out.
 //
-// The content is QML (qml/Main.qml): the bar (qml/Bar.qml: tools, running programs, live
-// previews only while the bar is open) and the left ruler at its right edge (ruler.h). The
-// ruler lives in the same surface, so it is fixed to the bar. Closed, the surface is only the
-// ruler, 14 px wide at the screen edge, with the corner top left; open, it is bar + ruler, and
-// its zone is their width. With the rulers off (Meta+R) or in tablet mode: closed = no surface.
-// The KWin effect "rasterslide" tells the two apart by width (ruler only: 14 px).
+// The content is QML (qml/Main.qml): the bar (qml/Bar.qml: the user's programs at the top with
+// their windows, then all windows as layers in stacking order) and the left ruler at its right
+// edge (ruler.h). The ruler lives in the same surface, so it is fixed to the bar. Closed, the
+// surface is only the ruler, 14 px wide at the screen edge, with the corner top left; open, it
+// is bar + ruler, and its zone is their width. With the rulers off (Meta+R) or in tablet mode:
+// closed = no surface. The KWin effect "rasterslide" tells the two apart by width. Live
+// previews float right of it in a second surface (qml/Preview.qml), only while one is hovered.
 //
 // D-Bus org.raster.Left at /left:
 //   toggle(), setOpen(bool), property open (bool, with PropertiesChanged for the panel icon)
-//   from the KWin script (positions in 1/256 px, like for raster-rulers):
+//   from the KWin script (positions in 1/256 px):
 //     cursor(ii)           pointer position, for the ruler's mark
-//     surfaceGeometry(iiii) where KWin put this surface (the ruler counts from the screen top)
+//     surfaceGeometry(iiii) where KWin put this surface (the ruler counts from the screen top;
+//                          the preview column goes right of it)
 //     fullScreen(i)        a full-screen window is up on eDP-1: the ruler draws only black
 //     setRulers(b)         rulers on or off (Meta+R, also read from ~/.config/rasterrulersrc)
-// The panel icon, the shortcut Meta+Backspace and the top left screen corner (KWin script) and
-// the gesture call toggle().
+//     setStack(s)          window ids (KWin's internalId), top first, separated by spaces
+//     setStackInfo(i)      1: KWin can hold pinned windows in place (workspace.constrain)
+//     stackRequest() -> s  the order and pins to apply, as JSON; empty if there is nothing
+// A change of order or pins is sent by invoking the script's internal shortcut
+// "Raster (internal): apply window order" over kglobalaccel; the script then fetches it with
+// stackRequest(). A KWin script cannot receive D-Bus calls itself.
 
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -37,9 +46,12 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <KDesktopFile>
+#include <KConfigGroup>
 #include <KLazyLocalizedString>
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
+#include <KShell>
 #include <LayerShellQt/Window>
 
 #include "ruler.h"
@@ -55,20 +67,35 @@ constexpr const char *SERVICE = "org.raster.Left";
 constexpr const char *PATH = "/left";
 constexpr const char *IFACE = "org.raster.Left";
 constexpr int DEFAULT_WIDTH = 280;                  // logical px
+constexpr int PREVIEW_WIDTH = 320;                  // logical px, the floating preview column
 
-// Tools at the top: label and desktop file id. The labels are translated (po/); [Tools] in
-// ~/.config/rasterleftrc overrides the whole list, with labels as written there.
-struct Tool { KLazyLocalizedString label; const char *app; };
-const Tool DEFAULT_TOOLS[] = {
-    {kli18n("Files"), "org.kde.dolphin"},
-    {kli18n("Internet"), "org.mozilla.firefox"},
-    {kli18n("Mail"), "net.thunderbird.Thunderbird"},
-    {kli18n("Passwords"), "proton-pass"},
+// Programs at the top. The four defaults show the job they do, translated; any other program
+// shows its own name from its desktop file. The list lives in ~/.config/rasterleftrc,
+// [Tools] Apps=<desktop file ids>, and is changed from the bar (add, remove, reorder).
+struct Role { const char *app; KLazyLocalizedString label; };
+const Role ROLES[] = {
+    {"org.kde.dolphin", kli18n("Files")},
+    {"org.mozilla.firefox", kli18n("Internet")},
+    {"net.thunderbird.Thunderbird", kli18n("Mail")},
+    {"proton-pass", kli18n("Passwords")},
 };
 
 bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_LEFT_DEBUG"); return d; }
 
 using LS = LayerShellQt::Window;
+
+QString desktopPath(const QString &app)
+{
+    return QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
+}
+
+// Exec line of a desktop file (or of one of its actions) as a command line, field codes removed.
+QStringList execArgs(const QString &exec)
+{
+    QStringList args = KShell::splitArgs(exec);
+    args.removeIf([](const QString &a) { return a.size() == 2 && a.startsWith(QLatin1Char('%')); });
+    return args;
+}
 
 } // namespace
 
@@ -82,7 +109,11 @@ class Left : public QObject
     Q_PROPERTY(qreal surfaceY READ surfaceY NOTIFY surfaceChanged)    // logical px from the screen top
     Q_PROPERTY(qreal markY READ markY NOTIFY markChanged)             // pointer, from the screen top; NaN: none
     Q_PROPERTY(bool fullScreen READ isFullScreen NOTIFY fullScreenChanged)
-    Q_PROPERTY(QVariantList tools READ tools CONSTANT)
+    Q_PROPERTY(QVariantList tools READ tools NOTIFY toolsChanged)
+    Q_PROPERTY(QStringList stack READ stack NOTIFY stackChanged)       // window ids, top first
+    Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
+    Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
+    Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
 
 public:
     Left()
@@ -91,15 +122,11 @@ public:
     {
         m_width = qBound(160, m_settings.value(QStringLiteral("Bar/Width"), DEFAULT_WIDTH).toInt(), 640);
         QStringList defaults;
-        for (const Tool &t : DEFAULT_TOOLS) defaults << t.label.toString() + QLatin1Char('=') + QLatin1String(t.app);
-        const QStringList tools = m_settings.value(QStringLiteral("Tools/List"), defaults).toStringList();
-        for (const QString &t : tools) {
-            const int eq = t.indexOf(QLatin1Char('='));
-            if (eq <= 0) continue;
-            const QString app = t.mid(eq + 1);
-            m_tools.append(QVariantMap{{QStringLiteral("label"), t.left(eq)}, {QStringLiteral("app"), app},
-                                       {QStringLiteral("icon"), iconOf(app)}});
-        }
+        for (const Role &r : ROLES) defaults << QLatin1String(r.app);
+        m_apps = m_settings.value(QStringLiteral("Tools/Apps"), defaults).toStringList();
+        m_apps.removeAll(QString());
+        m_apps.removeDuplicates();
+        rebuildTools();
 
         // The rulers' own switch (Meta+R), kept by raster-rulers; the KWin script passes changes on.
         QSettings rulers(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/rasterrulersrc"),
@@ -113,6 +140,9 @@ public:
         bus.connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
                     QStringLiteral("tabletModeChanged"), this, SLOT(tabletModeChanged(bool)));
 
+        // The KWin script sends the stacking order on every change; ask for it once now.
+        QTimer::singleShot(0, this, &Left::invokeApply);
+
         auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
         connect(qGuiApp, &QGuiApplication::screenAdded, this, later);
         connect(qGuiApp, &QGuiApplication::screenRemoved, this, later);
@@ -124,16 +154,112 @@ public:
     qreal surfaceY() const { return m_surfaceY; }
     qreal markY() const { return m_markY; }
     bool isFullScreen() const { return m_fullScreen; }
-    QVariantList tools() const { return m_tools; }
 
     // At start: the ruler alone, if the rulers are on.
     void show() { apply(false); }
+    QVariantList tools() const { return m_tools; }
+    QStringList stack() const { return m_stack; }
+    QStringList pins() const { return m_pins; }
+    bool canConstrain() const { return m_canConstrain; }
 
-    // Start a program by its desktop file id (tools). kstart goes through KService, like a launcher.
+    // ---- programs at the top ----------------------------------------------------------------
+
+    // Start a program by its desktop file id. kstart goes through KService, like a launcher.
     Q_INVOKABLE void launch(const QString &app)
     {
         QProcess::startDetached(QStringLiteral("kstart"), {QStringLiteral("--application"), app});
     }
+
+    // "+": a new window of the program. Its desktop file's "new-window" action if it has one
+    // (Firefox), otherwise the program is started again (Dolphin opens a new window; programs
+    // that allow only one instance, like Thunderbird, just come to the front).
+    Q_INVOKABLE void launchNew(const QString &app)
+    {
+        const QString path = desktopPath(app);
+        if (!path.isEmpty()) {
+            KDesktopFile df(path);
+            for (const QString &action : {QStringLiteral("new-window"), QStringLiteral("NewWindow"), QStringLiteral("new_window")}) {
+                if (!df.hasActionGroup(action)) continue;
+                const QStringList args = execArgs(df.actionGroup(action).readEntry("Exec"));
+                if (!args.isEmpty() && QProcess::startDetached(args.first(), args.mid(1))) return;
+            }
+        }
+        launch(app);
+    }
+
+    Q_INVOKABLE bool hasTool(const QString &app) const { return m_apps.contains(app); }
+
+    // Add a program (desktop file id, or a path / URL of a .desktop file) at position at
+    // (-1: at the end). Returns false if it is not a program or already there.
+    Q_INVOKABLE bool addTool(const QString &what, int at = -1)
+    {
+        QString app = what.trimmed();
+        if (app.startsWith(QLatin1String("applications:"))) app = app.mid(13);
+        if (app.startsWith(QLatin1String("file://"))) app = QUrl(app).toLocalFile();
+        if (app.contains(QLatin1Char('/'))) app = app.section(QLatin1Char('/'), -1);
+        if (app.endsWith(QLatin1String(".desktop"))) app.chop(8);
+        if (app.isEmpty() || m_apps.contains(app) || desktopPath(app).isEmpty()) return false;
+        m_apps.insert(at < 0 || at > m_apps.size() ? m_apps.size() : at, app);
+        saveTools();
+        return true;
+    }
+
+    Q_INVOKABLE void removeTool(const QString &app)
+    {
+        if (m_apps.removeAll(app)) saveTools();
+    }
+
+    Q_INVOKABLE void moveTool(const QString &app, int to)
+    {
+        const int from = m_apps.indexOf(app);
+        to = qBound(0, to, int(m_apps.size()) - 1);
+        if (from < 0 || from == to) return;
+        m_apps.move(from, to);
+        saveTools();
+    }
+
+    // ---- preview column ---------------------------------------------------------------------
+
+    // Show the live previews of these windows ({id, width, height} each, sizes for the aspect)
+    // right of the bar, starting at y (logical px from the bar's top).
+    Q_INVOKABLE void showPreview(const QVariantList &items, qreal y)
+    {
+        if (!m_open || items.isEmpty() || m_surface.isEmpty()) { hidePreview(); return; }
+        QScreen *s = builtInScreen();
+        if (!s) return;
+        ensurePreview(s);
+        // height of the column: the same sizes as Preview.qml computes them
+        const int pad = 8, inner = PREVIEW_WIDTH - 2 * pad;
+        int h = pad;
+        for (const QVariant &v : items) {
+            const QVariantMap m = v.toMap();
+            const qreal w = qMax(1.0, m.value(QStringLiteral("width")).toReal());
+            const qreal hh = qMax(1.0, m.value(QStringLiteral("height")).toReal());
+            h += qMin(int(inner * hh / w), 420) + pad;
+        }
+        const QRect sg = s->geometry();
+        h = qMin(h, sg.height() - m_surface.y());
+        int top = m_surface.y() + int(y);
+        top = qBound(m_surface.y(), top, sg.y() + sg.height() - h);
+        LS *ls = LS::get(m_preview.get());
+        // right of the bar and its ruler: they are one strip of frame
+        ls->setMargins(QMargins(m_surface.x() + m_surface.width() - sg.x(), top - sg.y(), 0, 0));
+        ls->setDesiredSize(QSize(PREVIEW_WIDTH, h));
+        m_preview->resize(PREVIEW_WIDTH, h);
+        m_previewItems = items;
+        Q_EMIT previewChanged();
+        m_preview->show();
+    }
+
+    Q_INVOKABLE void hidePreview()
+    {
+        if (m_previewItems.isEmpty() && (!m_preview || !m_preview->isVisible())) return;
+        m_previewItems.clear();
+        Q_EMIT previewChanged();                     // QML ends the streams first
+        if (m_preview) m_preview->hide();
+    }
+
+    QVariantList previewItems() const { return m_previewItems; }
 
 public Q_SLOTS:
     Q_SCRIPTABLE void toggle() { setOpen(!m_open); }
@@ -144,6 +270,7 @@ public Q_SLOTS:
         if (on == m_open) return;
         m_open = on;
         if (debug()) qInfo("raster-left: open %d", on);
+        if (!on) hidePreview();
         apply(true);
         Q_EMIT openChanged();
         // Qt does not send PropertiesChanged by itself; the panel icon listens for it.
@@ -151,6 +278,60 @@ public Q_SLOTS:
                                                     QStringLiteral("PropertiesChanged"));
         m << QLatin1String(IFACE) << QVariantMap{{QStringLiteral("open"), m_open}} << QStringList();
         QDBusConnection::sessionBus().send(m);
+    }
+
+    // Layers: order and pins. From the bar, and over D-Bus for tests and scripts:
+    //   busctl --user call org.raster.Left /left org.raster.Left requestOrder ass 2 '{id1}' '{id2}' ''
+    // New order of the layers (window ids, top first). activate: id of a window to activate
+    // afterwards (dragged to the top), or empty.
+    Q_SCRIPTABLE void requestOrder(const QStringList &topFirst, const QString &activate)
+    {
+        m_request = QJsonObject{{QStringLiteral("order"), QJsonArray::fromStringList(topFirst)},
+                                {QStringLiteral("activate"), activate},
+                                {QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
+        // show the new order at once; KWin's answer (setStack) follows a few ms later
+        m_stack = topFirst;
+        Q_EMIT stackChanged();
+        invokeApply();
+    }
+
+    Q_SCRIPTABLE void setPinned(const QString &id, bool on)
+    {
+        if (on == m_pins.contains(id)) return;
+        if (on) m_pins.append(id); else m_pins.removeAll(id);
+        Q_EMIT pinsChanged();
+        m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
+        invokeApply();
+    }
+
+    Q_SCRIPTABLE void setStack(const QString &topFirst)
+    {
+        const QStringList ids = topFirst.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        // pins of windows that are gone
+        const qsizetype pins = m_pins.size();
+        m_pins.removeIf([&ids](const QString &id) { return !ids.contains(id); });
+        if (m_pins.size() != pins) Q_EMIT pinsChanged();
+        if (ids == m_stack) return;
+        m_stack = ids;
+        if (debug()) qInfo("raster-left: stack %s", qPrintable(topFirst));
+        Q_EMIT stackChanged();
+    }
+
+    Q_SCRIPTABLE void setStackInfo(int canConstrain)
+    {
+        if (bool(canConstrain) == m_canConstrain) return;
+        m_canConstrain = canConstrain;
+        Q_EMIT stackChanged();
+    }
+
+    Q_SCRIPTABLE void surfaceGeometry(int x, int y, int w, int h)
+    {
+        m_surface = QRect(x / 256, y / 256, w / 256, h / 256);
+        QScreen *s = builtInScreen();
+        const qreal sy = y / 256.0 - (s ? s->geometry().y() : 0);
+        if (sy == m_surfaceY) return;
+        m_surfaceY = sy;
+        Q_EMIT surfaceChanged();
     }
 
     Q_SCRIPTABLE void setRulers(bool on)
@@ -174,16 +355,6 @@ public Q_SLOTS:
         Q_EMIT markChanged();
     }
 
-    Q_SCRIPTABLE void surfaceGeometry(int x, int y, int w, int h)
-    {
-        Q_UNUSED(x) Q_UNUSED(w) Q_UNUSED(h)
-        QScreen *s = builtInScreen();
-        const qreal sy = y / 256.0 - (s ? s->geometry().y() : 0);
-        if (sy == m_surfaceY) return;
-        m_surfaceY = sy;
-        Q_EMIT surfaceChanged();
-    }
-
     Q_SCRIPTABLE void fullScreen(int on)
     {
         if (bool(on) == m_fullScreen) return;
@@ -191,8 +362,20 @@ public Q_SLOTS:
         Q_EMIT fullScreenChanged();
     }
 
+    Q_SCRIPTABLE QString stackRequest()
+    {
+        if (m_request.isEmpty()) return QString();
+        const QString json = QString::fromUtf8(QJsonDocument(m_request).toJson(QJsonDocument::Compact));
+        m_request = {};
+        return json;
+    }
+
 Q_SIGNALS:
     void openChanged();
+    void toolsChanged();
+    void stackChanged();
+    void pinsChanged();
+    void previewChanged();
     void rulersChanged();
     void surfaceChanged();
     void markChanged();
@@ -208,28 +391,45 @@ private Q_SLOTS:
     }
 
 private:
-    // Icon name from the program's desktop file (the icon theme, YAMIS, resolves it in QML).
-    // Falls back to the desktop file id, which is the icon name for most programs.
-    static QString iconOf(const QString &app)
-    {
-        const QString path = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
-        QFile f(path);
-        if (!path.isEmpty() && f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            bool inEntry = false;
-            while (!f.atEnd()) {
-                const QString line = QString::fromUtf8(f.readLine()).trimmed();
-                if (line.startsWith(QLatin1Char('['))) inEntry = line == QLatin1String("[Desktop Entry]");
-                else if (inEntry && line.startsWith(QLatin1String("Icon="))) return line.mid(5);
-            }
-        }
-        return app;
-    }
-
     static QScreen *builtInScreen()
     {
         for (QScreen *s : QGuiApplication::screens())
             if (s->name() == QLatin1String(SCREEN_NAME)) return s;
         return nullptr;
+    }
+
+    void rebuildTools()
+    {
+        m_tools.clear();
+        for (const QString &app : m_apps) {
+            const QString path = desktopPath(app);
+            if (path.isEmpty()) continue;                  // uninstalled: hidden, kept in the list
+            KDesktopFile df(path);
+            QString label;
+            for (const Role &r : ROLES)
+                if (app == QLatin1String(r.app)) label = r.label.toString();
+            if (label.isEmpty()) label = df.readName();
+            const QString icon = df.readIcon();
+            m_tools.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("app"), app},
+                                       {QStringLiteral("icon"), icon.isEmpty() ? app : icon}});
+        }
+        Q_EMIT toolsChanged();
+    }
+
+    void saveTools()
+    {
+        m_settings.setValue(QStringLiteral("Tools/Apps"), m_apps);
+        m_settings.sync();
+        rebuildTools();
+    }
+
+    // Ask the KWin script to fetch and apply m_request (its shortcut has no key).
+    void invokeApply()
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
+                                                        QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
+        m << QStringLiteral("RasterApplyWindowOrder");
+        QDBusConnection::sessionBus().asyncCall(m);
     }
 
     // The view lives as long as the program; only its surface comes and goes. QML sees "open"
@@ -250,10 +450,32 @@ private:
         m_view->setResizeMode(QQuickView::SizeRootObjectToView);
         KLocalization::setupLocalizedContext(m_view->engine());   // i18n() in QML
         m_view->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
-        // Test: show the live preview of every window, not only the hovered one (load, streams).
-        m_view->rootContext()->setContextProperty(QStringLiteral("previewTest"), qEnvironmentVariableIsSet("RASTER_LEFT_PREVIEW_TEST"));
+        // Test: show the previews of the first windows without hovering (look, load, streams).
+        m_view->rootContext()->setContextProperty(QStringLiteral("previewTest"), qEnvironmentVariableIntValue("RASTER_LEFT_PREVIEW_TEST"));
         m_view->setSource(QUrl(QStringLiteral("qrc:/raster-left/Main.qml")));
         for (const auto &e : m_view->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
+    }
+
+    // The preview column: its own surface in the overlay layer, right of the bar, ignoring the
+    // zones (it floats like a tooltip, over the left ruler). Clicks go through it.
+    void ensurePreview(QScreen *s)
+    {
+        if (m_preview && m_preview->screen() == s) return;
+        m_preview = std::make_unique<QQuickView>();
+        m_preview->setScreen(s);
+        m_preview->setColor(Qt::black);
+        m_preview->setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput);
+        LS *ls = LS::get(m_preview.get());
+        ls->setScreen(s);
+        ls->setLayer(LS::LayerOverlay);
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+        ls->setScope(QStringLiteral("raster-left-preview"));
+        ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop));
+        ls->setExclusiveZone(-1);
+        m_preview->setResizeMode(QQuickView::SizeRootObjectToView);
+        m_preview->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
+        m_preview->setSource(QUrl(QStringLiteral("qrc:/raster-left/Preview.qml")));
+        for (const auto &e : m_preview->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
     }
 
     // How wide the surface is now: bar + ruler, the ruler alone, or nothing (0).
@@ -286,7 +508,14 @@ private:
 
     QSettings m_settings;
     int m_width = DEFAULT_WIDTH;
+    QStringList m_apps;
     QVariantList m_tools;
+    QStringList m_stack;
+    QStringList m_pins;
+    bool m_canConstrain = true;
+    QJsonObject m_request;
+    QRect m_surface;
+    QVariantList m_previewItems;
     bool m_open = false;
     bool m_tablet = false;
     bool m_rulers = true;
@@ -294,6 +523,7 @@ private:
     qreal m_surfaceY = 0;
     qreal m_markY = qQNaN();
     std::unique_ptr<QQuickView> m_view;
+    std::unique_ptr<QQuickView> m_preview;
 };
 
 int main(int argc, char **argv)
