@@ -15,6 +15,8 @@ The left bar of the Raster desktop (Block 4, PR A and A2): your programs and all
   - each row is only the window's title, no program name, no second line; a program's name at the end of the title is cut off ("Downloads — Dolphin" → "Downloads"; separators — – -), and if nothing is left the program's name is shown
   - click: activate (or minimise if it is already active), middle click: close, right click: *Add to sidebar*
 - **live previews** float right of the bar when the pointer rests on an entry (0.4 s): a column, one under the other, flush with the bar's edge, starting at the row's height: on its height it covers the left ruler. Shown in place (no slide). Only the pictures: no margin, no line, no shadow, no corners; each picture fills its cell (cut at the edges if the stream's size differs a little from the window's). Hover as everywhere: only the text turns bright, the row stays black; the ruler always stays black; the bar's edge line runs through. A program shows all its windows, a window row only its own. Streams run only while the column is shown
+- **Widgets** under *Windows*, label *Widgets*: simple functions, so a window need not be looked for. Dark like the other entries, no boxes, no white blocks; only a cover is light. Right click on the label or a widget: show or hide each one; drag a widget up or down to change the order; both kept in `~/.config/rasterleftrc` (`[Widgets] Order`, `Hidden`)
+  - **Media**: the player KDE would pick (MPRIS via `org.kde.plasma.private.mpris`, the model of Plasma's media controller; any player, also Firefox). Small cover (32 px), title (Glass TTY), close under it artist and source (Plex Mono capitals, quiet; source = the player's program name from its desktop file); previous / play-pause / next (YAMIS icons, topmuted, topink on hover); the position as a fine line (1 device px, played part topink while playing). Click on the title: the player to the front. Hover: position / length instead of artist and source. No player: *Nothing playing*
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
 - **left ruler** (point 12): drawn by `raster-left` itself, in the same surface as the bar, so it is fixed to it. Closed, the surface is only 14 px wide: the ruler at the screen edge with the corner top left; open, it is bar + ruler at the bar's right edge, and the zone is their width. Same scale, colours and device pixels as the top ruler (`ruler.h`); the pointer mark comes from the KWin script, like for `raster-rulers`. Meta+R switches it with the top ruler; then closed = no surface. In tablet mode it goes with the bar
 - **top left screen corner** (points 14, 18): the panel icon follows the pointer as it nears the corner (within 120 px to open; to close only within 40 px, so the pointer on the first entries does not start it): the sidebar's edge in the icon wanders from the frame's left side (not to be seen) to its place, the strip filled behind it; in the last 2 px before the corner the icon is full and the bar opens. Open, the other way round, and there it closes. After a toggle the approach starts again from where the pointer turns back (the farthest it has been since, at most the reach): going away the icon stays as it is, coming back it fills evenly from there to the corner, without a jump. Toggling again needs the pointer to have been at least 8 px away. Reduced motion (*Animation speed: Instant*): only the two end states. The panel has a margin (7 px left, 4 px top; the icon's item starts at 7,4 logical = 8.75,5 device px), where the icon gets no pointer; so the KWin script reports the pointer near the corner to raster-left (`corner(x, y)`), which toggles the bar and publishes `approach` (0..1, with PropertiesChanged) for the icon. No KWin screen edge, no glow. Not while a window is dragged or resized or a full-screen window is up, not in tablet mode.
@@ -38,7 +40,7 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 
 | File | What |
 | --- | --- |
-| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `qml/Preview.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt, KF6 I18n, Config, CoreAddons |
+| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `qml/Preview.qml`, `qml/Widgets.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt, KF6 I18n, Config, CoreAddons |
 | `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
 | `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
 | `plasmoid/org.arndrath.rasterleft/` | panel icon and name |
@@ -156,6 +158,12 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - point 18: first attempt (hover in the panel) did not work by hand: the panel's margin; now over KWin. `corner` over D-Bus: 20,10 → approach 0.45, 5,2.5 → 0.88, icon at those stages (screenshots); 0,0 opens, again 0,0 waits, after -1,-1 then 0,0 closes (log, removed after the test by hand: point 25)
 - point 19: left ruler numbers drawn 1:1 into whole device pixels (18 px wide at 125 %, no scaling): 4× zoom next to the top ruler, same glyphs
 
+
+Widgets, Media, same laptop:
+
+- `Mpris2Model` outside plasmashell (`qml-qt6` test) and in the bar, Firefox playing YouTube Music: cover, title, *Kraftklub · Firefox*, position line (screenshot)
+
+Not tested by hand: the media buttons (would stop the music playing at the time), hover, the right-click menu, dragging a widget.
 
 A2 (layers, own programs, previews), same laptop, Firefox, Dolphin, Proton Pass and a minimised Thunderbird:
 

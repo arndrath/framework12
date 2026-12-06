@@ -117,6 +117,8 @@ class Left : public QObject
     Q_PROPERTY(qreal markY READ markY NOTIFY markChanged)             // pointer, from the screen top; NaN: none
     Q_PROPERTY(bool fullScreen READ isFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(QVariantList tools READ tools NOTIFY toolsChanged)
+    // widgets under "Windows": [{id, shown}] in their order (Widgets/Order, Widgets/Hidden)
+    Q_PROPERTY(QVariantList widgets READ widgets NOTIFY widgetsChanged)
     Q_PROPERTY(QStringList stack READ stack NOTIFY stackChanged)       // window ids, top first
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
@@ -131,6 +133,7 @@ public:
         QStringList defaults;
         for (const Role &r : ROLES) defaults << QLatin1String(r.app);
         m_apps = m_settings.value(QStringLiteral("Tools/Apps"), defaults).toStringList();
+        loadWidgets();
         m_apps.removeAll(QString());
         m_apps.removeDuplicates();
         rebuildTools();
@@ -214,6 +217,39 @@ public:
     Q_INVOKABLE void removeTool(const QString &app)
     {
         if (m_apps.removeAll(app)) saveTools();
+    }
+
+    // ---- widgets -----------------------------------------------------------------------------
+    // Every known widget is in the order; a new one (a later version) goes to the end, shown.
+    static QStringList knownWidgets() { return {QStringLiteral("media")}; }
+    QVariantList widgets() const
+    {
+        QVariantList out;
+        for (const QString &id : m_widgetOrder)
+            out << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("shown"), !m_widgetsHidden.contains(id)}};
+        return out;
+    }
+    Q_INVOKABLE void setWidgetShown(const QString &id, bool shown)
+    {
+        if (!m_widgetOrder.contains(id) || shown == !m_widgetsHidden.contains(id)) return;
+        if (shown) m_widgetsHidden.removeAll(id); else m_widgetsHidden << id;
+        saveWidgets();
+    }
+    Q_INVOKABLE void moveWidget(const QString &id, int to)
+    {
+        const int from = m_widgetOrder.indexOf(id);
+        to = qBound(0, to, int(m_widgetOrder.size()) - 1);
+        if (from < 0 || from == to) return;
+        m_widgetOrder.move(from, to);
+        saveWidgets();
+    }
+
+    // A program's name from its desktop file id ("firefox" -> "Firefox"), for the media widget.
+    Q_INVOKABLE QString appName(const QString &desktopId) const
+    {
+        if (desktopId.isEmpty()) return QString();
+        const QString path = desktopPath(desktopId);
+        return path.isEmpty() ? QString() : KDesktopFile(path).readName();
     }
 
     Q_INVOKABLE void moveTool(const QString &app, int to)
@@ -417,6 +453,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void openChanged();
     void toolsChanged();
+    void widgetsChanged();
     void stackChanged();
     void pinsChanged();
     void previewChanged();
@@ -551,7 +588,28 @@ private:
         m_view->show();
     }
 
+    void loadWidgets()
+    {
+        const QStringList known = knownWidgets();
+        QStringList order;
+        for (const QString &id : m_settings.value(QStringLiteral("Widgets/Order")).toStringList())
+            if (known.contains(id) && !order.contains(id)) order << id;
+        for (const QString &id : known) if (!order.contains(id)) order << id;
+        m_widgetOrder = order;
+        m_widgetsHidden.clear();
+        for (const QString &id : m_settings.value(QStringLiteral("Widgets/Hidden")).toStringList())
+            if (known.contains(id)) m_widgetsHidden << id;
+    }
+    void saveWidgets()
+    {
+        m_settings.setValue(QStringLiteral("Widgets/Order"), m_widgetOrder);
+        m_settings.setValue(QStringLiteral("Widgets/Hidden"), m_widgetsHidden);
+        m_settings.sync();
+        Q_EMIT widgetsChanged();
+    }
+
     QSettings m_settings;
+    QStringList m_widgetOrder, m_widgetsHidden;
     int m_width = DEFAULT_WIDTH;
     QStringList m_apps;
     QVariantList m_tools;

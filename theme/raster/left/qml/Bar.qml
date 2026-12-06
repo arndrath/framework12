@@ -8,6 +8,7 @@
 //             (drag it out of the bar, or right click), reorder (drag).
 //   Windows   all windows as layers, in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//   Widgets   simple functions under the windows: media (Widgets.qml).
 //   preview   live previews of the hovered entry float right of the bar (Preview.qml).
 //
 // "rasterLeft" is the C++ object (main.cpp).
@@ -560,6 +561,11 @@ Rectangle {
                     NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
             }
+
+            Item { width: 1; height: root.pad }
+
+            // 3. Widgets (Widgets.qml)
+            Widgets { bar: root }
         }
     }
 
@@ -681,6 +687,8 @@ Rectangle {
         text: i18n("Release to remove")
         color: root.ink
     }
+
+    function openMenu(item, actions) { menu.openAt(item, actions) }
 
     // Hint at the bottom, only while the pointer is over the bar.
     HoverHandler { id: barHover }
