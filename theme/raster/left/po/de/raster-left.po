@@ -34,3 +34,18 @@ msgstr "Zur Seitenleiste hinzufügen"
 
 msgid "Release to remove"
 msgstr "Loslassen zum Entfernen"
+
+msgid "Widgets"
+msgstr "Widgets"
+
+msgid "Media"
+msgstr "Medien"
+
+msgid "Hide %1"
+msgstr "%1 ausblenden"
+
+msgid "Show %1"
+msgstr "%1 einblenden"
+
+msgid "Nothing playing"
+msgstr "Nichts läuft"
