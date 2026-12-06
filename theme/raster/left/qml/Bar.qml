@@ -32,7 +32,7 @@ Rectangle {
     // Heights and gaps are multiples of 16 logical px.
     readonly property int unit: 16
     readonly property int rowHeight: 2 * unit
-    readonly property int subHeight: 24          // a program's windows: tighter, they belong to it
+    readonly property int subHeight: 20          // a program's windows: tighter, indented, they belong to it
     readonly property int groupGap: 8            // between program groups; none inside one
     readonly property int entrySize: 16
     readonly property int labelSize: 10
@@ -237,16 +237,16 @@ Rectangle {
             anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
             width: entry.plus || entry.pinnable ? root.unit : 0
             height: root.unit
-            // "+": the character from Glass TTY, in the entries' size and colour: topmuted,
-            // topink on the + itself.
-            Text {
+            // "+": the icon theme's list-add (YAMIS), 16 px like the program icons, coloured like
+            // them: topmuted, topink on the + itself.
+            Kirigami.Icon {
                 visible: entry.plus
                 anchors.centerIn: parent
-                text: "+"
-                opacity: entry.rowHovered ? 1 : 0
+                width: root.iconSize; height: root.iconSize
+                source: "list-add"
+                isMask: true
                 color: plusMouse.containsMouse ? entry.inkHere : entry.quietHere
-                font.family: root.entryFont
-                font.pixelSize: root.entrySize
+                opacity: entry.rowHovered ? 1 : 0
             }
             // Pin. Not pinned: only while the row is hovered, topquiet; on the pin itself topink.
             // Pinned: filled, topink, always there. After a click the new state shows at once and
@@ -413,17 +413,6 @@ Rectangle {
                                     else rasterLeft.launch(tool.modelData.app)
                                 }
                             }
-                            // Its windows belong to it: a fine line under the middle of its icon,
-                            // down to the end of the last window row (1 device px, topline).
-                            Rectangle {
-                                visible: tool.own.length > 0
-                                x: Math.floor((root.pad + root.iconSize / 2) * root.dpr) / root.dpr
-                                y: Math.ceil((head.height + root.iconSize) / 2 * root.dpr) / root.dpr
-                                width: 1 / root.dpr
-                                height: head.height - y + tool.own.length * root.subHeight
-                                color: root.line
-                                antialiasing: false
-                            }
                             // drag: reorder within the top, or out of the bar to remove
                             Connections {
                                 target: head.mouseArea
@@ -440,7 +429,7 @@ Rectangle {
                                 id: sub
                                 required property var modelData
                                 height: root.subHeight
-                                indent: root.iconSize + root.unit    // sub text under the head's text
+                                indent: root.iconSize + 2 * root.unit    // one step further in than the head's text
                                 text: root.shortTitle(modelData.title, modelData.appName)
                                 bright: modelData.active
                                 minimized: modelData.minimized
