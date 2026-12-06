@@ -19,6 +19,9 @@
 //            file, under it percent · done / total · speed, the progress as a fine line. Click:
 //            the destination folder. A failed one: its small print in red until Plasma lets it
 //            go. Nothing running (or no panel icon): the widget is not there.
+//            Firefox downloads (*.part in the download folder, rasterLeft.downloads): name,
+//            size so far, speed; no percent (the total is not on disk), the line without a
+//            done part. A .part KIO writes for a job already listed is not shown twice.
 //
 // "bar" is Bar.qml (colours, sizes, menu); "rasterLeft" the C++ object.
 import QtQuick
@@ -170,7 +173,17 @@ Column {
             id: t
             width: widgets.width
             // running or paused, and failed ones Plasma still shows; finished ones go
-            readonly property var list: rasterLeft.transfers.filter(j => j.state === 1 || j.state === 2 || (j.error && !j.done))
+            readonly property var jobs: rasterLeft.transfers.filter(j => j.state === 1 || j.state === 2 || (j.error && !j.done))
+            // the name a job shows (also used to leave out KIO's own .part files)
+            function nameOf(j) {
+                if (j.name) return j.name
+                const src = decodeURIComponent(String(j.source || "")).replace(/\/+$/, "")
+                return src.slice(src.lastIndexOf("/") + 1)
+            }
+            readonly property var list: {
+                const names = jobs.map(j => nameOf(j))
+                return jobs.concat(rasterLeft.downloads.filter(d => names.indexOf(d.name) < 0))
+            }
             readonly property bool present: list.length > 0
             Repeater {
                 model: t.list
@@ -179,15 +192,14 @@ Column {
                     required property var modelData
                     readonly property var j: modelData
                     readonly property bool failed: !!j.error
+                    readonly property bool known: j.total > 0 || j.percent > 0     // a .part: only how much so far
                     readonly property real share: j.total > 0 ? Math.min(1, j.processed / j.total) : Math.min(1, (j.percent || 0) / 100)
                     width: t.width
                     height: 3 * widgets.bar.unit           // title, small print, line
 
                     // the file: the source's name, or what the job calls itself
                     function fileName() {
-                        const src = decodeURIComponent(String(j.source || "")).replace(/\/+$/, "")
-                        const name = src.slice(src.lastIndexOf("/") + 1)
-                        return j.files > 1 ? i18np("%1 file", "%1 files", j.files) : (name || j.summary || j.app)
+                        return j.files > 1 ? i18np("%1 file", "%1 files", j.files) : (t.nameOf(j) || j.summary || j.app)
                     }
                     function size(b) { return Qt.locale().formattedDataSize(b, 1, Locale.DataSizeTraditionalFormat) }
 
@@ -213,8 +225,9 @@ Column {
                         color: job.failed ? "#d71921" : widgets.bar.quieter
                         text: job.failed ? [i18n("Failed"), job.j.app].filter(x => !!x).join(" · ")
                             : [job.j.state === 2 ? i18n("Paused") : "",
-                               Math.round(job.share * 100) + " %",
-                               job.j.total > 0 ? job.size(job.j.processed) + " / " + job.size(job.j.total) : "",
+                               job.known ? Math.round(job.share * 100) + " %" : "",
+                               job.j.total > 0 ? job.size(job.j.processed) + " / " + job.size(job.j.total)
+                                   : !job.known && job.j.processed > 0 ? job.size(job.j.processed) : "",
                                job.j.state === 1 && job.j.speed > 0 ? i18n("%1/s", job.size(job.j.speed)) : ""].filter(x => !!x).join(" · ")
                     }
                     // the progress: a fine line, done part topink while it runs
