@@ -170,14 +170,19 @@ public Q_SLOTS:
 
     Q_SCRIPTABLE void corner(int x, int y)
     {
-        static constexpr double REACH = 120;          // keep in step with CORNER_REACH in the KWin script
+        // Opening reaches far (keep in step with CORNER_REACH in the KWin script); closing only
+        // close to the corner, so the pointer on the bar's first entries (Files, from y 52) does
+        // not start it.
+        static constexpr double REACH_OPEN = 120, REACH_CLOSE = 40;
         static constexpr double TRIGGER = 2;          // toggles this near the corner, not only at 0,0
+        const double REACH = m_open ? REACH_CLOSE : REACH_OPEN;
         double a = 0;
         if (x < 0 || y < 0) {
             m_cornerArmed = true;                     // the pointer has left: the corner works again
         } else if (!m_tablet && m_cornerArmed) {
             const double d = std::hypot(x / 256.0, y / 256.0);
-            if (d <= TRIGGER) {
+            if (d > REACH) a = 0;
+            else if (d <= TRIGGER) {
                 m_cornerArmed = false;
                 setOpen(!m_open);
             } else a = qBound(0.0, (REACH - d) / (REACH - TRIGGER), 1.0);
