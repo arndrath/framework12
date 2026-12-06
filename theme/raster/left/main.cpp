@@ -23,8 +23,7 @@
 //     corner(ii)           pointer near the top left corner of eDP-1 (offsets from it), -1: away
 //   property approach (double 0..1, with PropertiesChanged): how near the pointer is to the
 //   corner, for the panel icon. In the corner the bar toggles; then approach stays 0 until the
-//   pointer has gone away. Every corner() call is logged (journal, "raster-left corner:").
-//   Log off: QT_LOGGING_RULES="raster.left.corner=false"
+//   pointer has gone away. It toggles within 2 px of the corner.
 // The panel icon, the shortcut Meta+Backspace and the top left screen corner (KWin script) and
 // the gesture call toggle().
 
@@ -46,8 +45,6 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <LayerShellQt/Window>
-
-#include <QLoggingCategory>
 
 #include "ruler.h"
 
@@ -78,8 +75,6 @@ bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_LEFT_DEBU
 using LS = LayerShellQt::Window;
 
 } // namespace
-
-Q_LOGGING_CATEGORY(cornerLog, "raster.left.corner", QtInfoMsg)
 
 class Left : public QObject
 {
@@ -175,24 +170,18 @@ public Q_SLOTS:
 
     Q_SCRIPTABLE void corner(int x, int y)
     {
-        static constexpr double REACH = 40;           // keep in step with CORNER_REACH in the KWin script
+        static constexpr double REACH = 120;          // keep in step with CORNER_REACH in the KWin script
+        static constexpr double TRIGGER = 2;          // toggles this near the corner, not only at 0,0
         double a = 0;
-        const char *what = "";
         if (x < 0 || y < 0) {
-            m_cornerArmed = true;
-            what = "away";
-        } else {
-            const double fx = x / 256.0, fy = y / 256.0, d = std::hypot(fx, fy);
-            if (m_tablet) what = "tablet mode";
-            else if (!m_cornerArmed) what = "waits until the pointer leaves";
-            else if (fx < 1 && fy < 1) {               // the pointer stops at the screen's edge: 0,0
+            m_cornerArmed = true;                     // the pointer has left: the corner works again
+        } else if (!m_tablet && m_cornerArmed) {
+            const double d = std::hypot(x / 256.0, y / 256.0);
+            if (d <= TRIGGER) {
                 m_cornerArmed = false;
-                what = m_open ? "close" : "open";
                 setOpen(!m_open);
-            } else a = qBound(0.0, (REACH - d) / (REACH - 1), 1.0);
-            qCInfo(cornerLog, "raster-left corner: %.2f,%.2f d %.2f approach %.2f %s", fx, fy, d, a, what);
+            } else a = qBound(0.0, (REACH - d) / (REACH - TRIGGER), 1.0);
         }
-        if (x < 0) qCInfo(cornerLog, "raster-left corner: away");
         if (a == m_approach) return;
         m_approach = a;
         Q_EMIT approachChanged();

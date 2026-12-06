@@ -293,13 +293,13 @@ workspace.cursorPosChanged.connect(() => {
 // (corner(x, y), offsets from the corner in 1/256 px), which fills the panel icon and toggles
 // the bar in the corner. Leaving the reach sends corner(-1, -1) once. Nothing while a window is
 // dragged or resized or a full-screen window is up (also -1). No KWin screen edge: no glow.
-const CORNER_REACH = 40;
+const CORNER_REACH = 120;
 let cornerSent = false;
 function cornerReport(p) {
     const out = workspace.screens.find(o => o.name === RULER_SCREEN);
     if (!out) return;
     const dx = p.x - out.geometry.x, dy = p.y - out.geometry.y;
-    let inside = dx >= 0 && dy >= 0 && dx <= CORNER_REACH && dy <= CORNER_REACH;
+    let inside = dx >= 0 && dy >= 0 && Math.hypot(dx, dy) <= CORNER_REACH;
     if (inside && (fullScreenUp() || workspace.windowList().some(w => !w.deleted && (w.move || w.resize))))
         inside = false;
     if (!inside && !cornerSent) return;
