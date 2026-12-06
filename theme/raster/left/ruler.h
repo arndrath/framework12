@@ -117,7 +117,7 @@ private:
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(QColor(0xe0, 0xe0, 0xde))   // desk;
+        m_cache.fill(QColor(0xe0, 0xe0, 0xde));   // desk
         m_cacheDpr = dpr;
 
         QPainter p(&m_cache);
