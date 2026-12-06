@@ -57,9 +57,9 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
 - `fullScreen`: whether a full-screen window is up on eDP-1 (the rulers hide)
 - positions go as integers in 1/256 px: `callDBus` sends whole JS numbers as `int32` and others as `double`, so plain numbers would change the signature from call to call
 
-It also keeps free windows out of the ruler strips with the same rule as for the sides (and puts them back when the rulers are switched off), and registers the shortcut **Meta+R** (*Raster: Lineale ein/aus*, changeable in *System Settings → Keyboard → Shortcuts → KWin*).
+It also keeps free windows out of the ruler strips with the same rule as for the sides (and puts them back when the rulers are switched off), and registers the shortcut **Meta+R** (*Raster: Toggle Rulers*, changeable in *System Settings → Keyboard → Shortcuts → KWin*).
 
-**6. Left bar** (script, Block 4). The left bar `raster-left` is recognised by its window class in the dock layer. The script registers **Meta+Backspace** (*Raster: linke Leiste ein/aus*), which calls `toggle` on `org.raster.Left` (D-Bus activation starts the program if needed). KWin's own *Window Restore* had this key; `../left/install.fish` takes it away and gives it back on `--remove`. While the bar is open, the top ruler is reported from the bar's left edge, so it runs on under the bar (see point 5).
+**6. Left bar** (script, Block 4). The left bar `raster-left` is recognised by its window class in the dock layer. The script registers **Meta+Backspace** (*Raster: Toggle Left Sidebar*), which calls `toggle` on `org.raster.Left` (D-Bus activation starts the program if needed). KWin's own *Window Restore* had this key; `../left/install.fish` takes it away and gives it back on `--remove`. While the bar is open, the top ruler is reported from the bar's left edge, so it runs on under the bar (see point 5).
 
 ## Testing
 

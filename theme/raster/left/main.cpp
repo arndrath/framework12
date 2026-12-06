@@ -27,6 +27,9 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <KLazyLocalizedString>
+#include <KLocalizedQmlContext>
+#include <KLocalizedString>
 #include <LayerShellQt/Window>
 
 #include <memory>
@@ -39,12 +42,14 @@ constexpr const char *PATH = "/left";
 constexpr const char *IFACE = "org.raster.Left";
 constexpr int DEFAULT_WIDTH = 280;                  // logical px
 
-// Tools at the top: label and desktop file id. [Tools] in ~/.config/rasterleftrc overrides them.
-const QStringList DEFAULT_TOOLS = {
-    QStringLiteral("Dateien=org.kde.dolphin"),
-    QStringLiteral("Internet=org.mozilla.firefox"),
-    QStringLiteral("Mail=net.thunderbird.Thunderbird"),
-    QStringLiteral("Passwörter=proton-pass"),
+// Tools at the top: label and desktop file id. The labels are translated (po/); [Tools] in
+// ~/.config/rasterleftrc overrides the whole list, with labels as written there.
+struct Tool { KLazyLocalizedString label; const char *app; };
+const Tool DEFAULT_TOOLS[] = {
+    {kli18n("Files"), "org.kde.dolphin"},
+    {kli18n("Internet"), "org.mozilla.firefox"},
+    {kli18n("Mail"), "net.thunderbird.Thunderbird"},
+    {kli18n("Passwords"), "proton-pass"},
 };
 
 bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_LEFT_DEBUG"); return d; }
@@ -67,7 +72,9 @@ public:
                      QSettings::IniFormat)
     {
         m_width = qBound(160, m_settings.value(QStringLiteral("Bar/Width"), DEFAULT_WIDTH).toInt(), 640);
-        const QStringList tools = m_settings.value(QStringLiteral("Tools/List"), DEFAULT_TOOLS).toStringList();
+        QStringList defaults;
+        for (const Tool &t : DEFAULT_TOOLS) defaults << t.label.toString() + QLatin1Char('=') + QLatin1String(t.app);
+        const QStringList tools = m_settings.value(QStringLiteral("Tools/List"), defaults).toStringList();
         for (const QString &t : tools) {
             const int eq = t.indexOf(QLatin1Char('='));
             if (eq <= 0) continue;
@@ -170,6 +177,7 @@ private:
         ls->setDesiredSize(QSize(m_width, 0));           // 0: as high as KWin allows
         m_view->resize(m_width, s->geometry().height());
         m_view->setResizeMode(QQuickView::SizeRootObjectToView);
+        KLocalization::setupLocalizedContext(m_view->engine());   // i18n() in QML
         m_view->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
         // Test: show the live preview of every window, not only the hovered one (load, streams).
         m_view->rootContext()->setContextProperty(QStringLiteral("previewTest"), qEnvironmentVariableIsSet("RASTER_LEFT_PREVIEW_TEST"));
@@ -200,6 +208,7 @@ private:
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    KLocalizedString::setApplicationDomain("raster-left");   // ~/.local/share/locale/<lang>/LC_MESSAGES/raster-left.mo
     QGuiApplication::setDesktopFileName(QStringLiteral("raster-left"));
     app.setQuitOnLastWindowClosed(false);
 

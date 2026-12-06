@@ -1,4 +1,5 @@
-// Raster Left: content of the left bar. It is frame (black); entries in Glass TTY, labels in
+// Raster Left: content of the left bar. Texts in English, translated with KI18n (po/).
+// It is frame (black); entries in Glass TTY, labels in
 // IBM Plex Mono capitals. No boxes, corners 0, hints only on hover.
 //
 // "rasterLeft" is the C++ object (main.cpp): open, barWidth, tools, launch().
@@ -143,7 +144,7 @@ Rectangle {
                     required property var modelData
                     text: modelData.label
                     icon: modelData.icon || ""
-                    hint: tasks.count >= 0 && root.taskOf(modelData.app) >= 0 ? "wechseln" : "starten"
+                    hint: tasks.count >= 0 && root.taskOf(modelData.app) >= 0 ? i18n("switch") : i18n("start")
                     onClicked: {
                         const i = root.taskOf(modelData.app)
                         if (i >= 0) tasks.requestActivate(tasks.index(i, 0))
@@ -155,7 +156,7 @@ Rectangle {
             Item { width: 1; height: root.pad }
 
             // 2. Open windows
-            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: "Fenster" }
+            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Repeater {
                 model: tasks
                 delegate: Column {
@@ -248,7 +249,7 @@ Rectangle {
         Label {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
-            text: "Meta+Backspace · 3 Finger →"
+            text: i18n("Meta+Backspace · 3 fingers →")
             opacity: barHover.hovered ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }

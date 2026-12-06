@@ -3,19 +3,20 @@
 The left bar of the Raster desktop (Block 4, PR A): tools and running programs, in the black frame on the left edge, below the top bar. Open, it reserves its width and free windows make room; closed, it is gone completely (no strip, no zone), like the sidebar in Claude.
 
 - 280 px wide (start value, `[Bar] Width=` in `~/.config/rasterleftrc`), black, a fine `#262626` line at its right edge
-- at the top, without a label (like the top entries in Claude's sidebar): Dateien, Internet, Mail, Passwörter, each with its program icon from the icon theme (YAMIS, read from the program's desktop file, drawn in the entry's text colour). A click switches to the program if it runs, otherwise starts it. Hint on hover: *wechseln* / *starten*
-- **Fenster** (label in IBM Plex Mono capitals, topmuted): every window (KDE's task model), title in Glass TTY, shortened in the middle so the end stays. Solid line on the left = active, dotted = minimised. The active line is one line for the whole list: when another window becomes active it glides there (same duration as Kirigami's long animations, OutCubic; it jumps with *Animation speed: Instant*, and appears in place when no window was active). Click: activate (or minimise if it is already active), middle click: close. Hint on hover: the program's name
+- at the top, without a label (like the top entries in Claude's sidebar): Files, Internet, Mail, Passwords, each with its program icon from the icon theme (YAMIS, read from the program's desktop file, drawn in the entry's text colour). A click switches to the program if it runs, otherwise starts it. Hint on hover: *switch* / *start*
+- **Windows** (label in IBM Plex Mono capitals, topmuted): every window (KDE's task model), title in Glass TTY, shortened in the middle so the end stays. Solid line on the left = active, dotted = minimised. The active line is one line for the whole list: when another window becomes active it glides there (same duration as Kirigami's long animations, OutCubic; it jumps with *Animation speed: Instant*, and appears in place when no window was active). Click: activate (or minimise if it is already active), middle click: close. Hint on hover: the program's name
 - **Live preview** of a window when the pointer rests on its entry (0.4 s), inside the bar, nothing floats. Previews exist only while the bar is open: closing it ends every PipeWire stream
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
 - left ruler: right next to the bar while it is open, at the edge when it is closed; the top ruler's corner follows it
 - only on eDP-1, hidden in tablet mode
+- texts in English, German as a translation (`po/de/`), following *System Settings → Region & Language* (KI18n, gettext)
 
 Toggle, all three the same D-Bus call (`toggle` on `org.raster.Left`):
 
 | Way | What |
 | --- | --- |
-| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The icon shows the state by its shape: closed `\|=` (the edge, entries waiting right of it), open `=\|` (mirrored: entries in the bar, the line is its edge). Drawn from lines in the colour scheme's text colour, snapped to device pixels |
-| **Meta+Backspace** | KWin script shortcut *Raster: linke Leiste ein/aus* (KWin's *Window Restore* gives up this key, see below) |
+| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = outline and line, open = the strip left of the line filled. 1 device px strokes like the clock's font, in the colour scheme's text colour |
+| **Meta+Backspace** | KWin script shortcut *Raster: Toggle Left Sidebar* (KWin's *Window Restore* gives up this key, see below) |
 | **3 fingers right** | InputActions gesture (needs a new login after installing) |
 
 ```fish
@@ -30,6 +31,7 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 | `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
 | `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
 | `plasmoid/org.arndrath.rasterleft/` | panel icon and name |
+| `po/de/*.po` | German translations of the bar (`raster-left`) and the panel icon (`plasma_applet_org.arndrath.rasterleft`); `install.fish` builds them with `msgfmt` |
 | `install.fish` | build, install, wire up; `--rebuild`, `--stop`, `--restart`, `--remove` |
 
 ## How it works
@@ -51,7 +53,7 @@ Why not a plasmoid in a left panel: a Plasma panel cannot vanish completely with
 Fedora packages (sudo, once):
 
 ```fish
-sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel
+sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel kf6-ki18n-devel gettext
 ```
 
 At run time it uses the QML modules of Plasma (`org.kde.taskmanager`, `org.kde.pipewire`, Kirigami), which a Plasma desktop already has. Nothing from GNOME. The binary is built locally and never committed (`build/` is in `.gitignore`).
@@ -74,9 +76,10 @@ What it writes:
 | `~/.local/share/dbus-1/services/org.raster.Left.service` | start on the first toggle | same |
 | `~/.local/share/plasma/plasmoids/org.arndrath.rasterleft/` | panel icon | same |
 | top panel (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) | icon in front, application launcher removed | same (adds the launcher back in front); backup `…appletsrc.bak-raster-left` |
-| kglobalaccel (`~/.config/kglobalshortcutsrc`) | Meta+Backspace: *Raster: linke Leiste ein/aus*; KWin *Window Restore*: no key | same (Meta+Backspace back to *Window Restore*); backup `kglobalshortcutsrc.bak-raster-left` |
+| kglobalaccel (`~/.config/kglobalshortcutsrc`) | Meta+Backspace: *Raster: Toggle Left Sidebar*; KWin *Window Restore*: no key | same (Meta+Backspace back to *Window Restore*); backup `kglobalshortcutsrc.bak-raster-left` |
 | `~/.config/inputactions/config.yaml` | block `# raster-left begin … end`: 3 fingers right | same (deletes the block), new login; backup `config.yaml.bak-raster-left` |
 | `~/.config/rasterleftrc` | optional settings, see below | same |
+| `~/.local/share/locale/de/LC_MESSAGES/{raster-left,plasma_applet_org.arndrath.rasterleft}.mo` | translations | same |
 | `~/.local/share/kwin/…` | KWin script and effect (updated) | see `../kwin/README.md` |
 
 Backups are made once, before the first change, and never overwritten.
@@ -99,10 +102,10 @@ Backups are made once, before the first change, and never overwritten.
 Width=280
 
 [Tools]
-List=Dateien=org.kde.dolphin, Internet=org.mozilla.firefox, Mail=net.thunderbird.Thunderbird, Passwörter=proton-pass
+List=Files=org.kde.dolphin, Internet=org.mozilla.firefox, Mail=net.thunderbird.Thunderbird, Passwords=proton-pass
 ```
 
-A tool is `Label=desktop file id` (the file name in `/usr/share/applications` without `.desktop`).
+A tool is `Label=desktop file id` (the file name in `/usr/share/applications` without `.desktop`). Without `[Tools]` the labels are translated; labels written here are shown as they are.
 
 ## Debugging
 
@@ -117,7 +120,8 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - open: bar 36,36 · 280×924, left ruler 316,50 · 14×910, top ruler reserve from 316, top face still from 36 (runs on under the bar), corner empty, scale from 330; maximised Firefox narrower, then back
 - free test windows: 100 → 330 (bar + ruler), a 1400 px wide one narrower (1206), others stay; together with the right side open, all fit between both; bar closed with the side still open, then side closed: every window back at its exact old place
 - right side alone, before and after the change to the script: same geometry open and closed (560 / 910 px etc.)
-- D-Bus toggle, Meta+Backspace action (via kglobalaccel), panel icon closed `|=` and open `=|` (screenshots), name the same size and font as the clock
+- D-Bus toggle, Meta+Backspace action (via kglobalaccel), panel icon closed (outline) and open (strip filled) (screenshots), name the same size and font as the clock
+- English by default (en_GB), German with `LANGUAGE=de` (screenshot: Dateien, Passwörter, FENSTER)
 - 5 toggles 30–90 ms apart, three runs, with the effect's log: every turn starts where the bar is painted (e.g. close from −94 px in 146 ms instead of 220 ms from 0); the left ruler stays on the bar's track within 1–4 px for one frame (the effect's clock counts whole ms), also when KWin moves it before the effect hears of the toggle
 - tools with YAMIS icons, no label above them, label *Fenster*; active line on Firefox, then on Dolphin after switching
 - KRunner with the bar open: centre at 767.9 / 768

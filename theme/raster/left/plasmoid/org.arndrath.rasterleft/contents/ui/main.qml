@@ -1,11 +1,13 @@
 // Raster Left – panel icon for the left bar, with the account's name next to it. Click opens or
 // closes the bar. It replaces the application launcher.
 //
-// The icon is drawn here, from lines only (no outline, corners 0), in the colour scheme's text
-// colour, and it shows the state by its shape:
-//   closed  |=    the screen edge, the entries waiting to the right of it
-//   open    =|    the same shape mirrored: the entries are in the bar, the line is its edge
-// Lines are snapped to device pixels, so they stay sharp at 125 %.
+// The icon is the usual sidebar icon without an arrow: a frame with a vertical line near its
+// left side. Closed: only the outline and the line. Open: the strip left of the line is filled.
+// One device pixel strokes, like the clock's Glass TTY, in the colour scheme's text colour,
+// snapped to device pixels so they stay sharp at 125 %.
+//
+// Texts: English, German from the translation (po/de/plasma_applet_org.arndrath.rasterleft.po),
+// following System Settings → Region & Language.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -22,8 +24,8 @@ PlasmoidItem {
     compactRepresentation: toggle
     fullRepresentation: toggle
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
-    toolTipMainText: root.open ? "Linke Leiste schließen" : "Linke Leiste öffnen"
-    toolTipSubText: "Meta+Backspace · 3 Finger nach rechts"
+    toolTipMainText: root.open ? i18n("Close sidebar") : i18n("Open sidebar")
+    toolTipSubText: i18n("Meta+Backspace · 3 fingers right")
 
     // Raster tokens: topink for the name; the icon follows the colour scheme.
     readonly property color topink: "#f2f2f2"
@@ -66,7 +68,8 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: Kirigami.Units.smallSpacing * 2
 
-                // 16 logical px = 20 device px at 125 %. Coordinates below are device pixels.
+                // 16 logical px = 20 device px at 125 %. Coordinates below are device pixels:
+                // frame 18×14, the line 6 px in from its left side.
                 Item {
                     id: glyph
                     anchors.verticalCenter: parent.verticalCenter
@@ -79,11 +82,12 @@ PlasmoidItem {
                         color: glyph.ink
                         antialiasing: false
                     }
-                    // edge: left when closed, right when open
-                    Bar { dx: root.open ? 15 : 3; dy: 2; dw: 2; dh: 16 }
-                    // two short lines on the other side of it
-                    Bar { dx: root.open ? 4 : 8; dy: 7;  dw: 8; dh: 2 }
-                    Bar { dx: root.open ? 4 : 8; dy: 11; dw: 8; dh: 2 }
+                    Bar { dx: 1;  dy: 3;  dw: 18; dh: 1 }        // top
+                    Bar { dx: 1;  dy: 16; dw: 18; dh: 1 }        // bottom
+                    Bar { dx: 1;  dy: 3;  dw: 1;  dh: 14 }       // left
+                    Bar { dx: 18; dy: 3;  dw: 1;  dh: 14 }       // right
+                    Bar { dx: 7;  dy: 3;  dw: 1;  dh: 14 }       // the sidebar's edge
+                    Bar { visible: root.open; dx: 2; dy: 4; dw: 5; dh: 12 }   // open: the strip filled
                 }
 
                 Text {

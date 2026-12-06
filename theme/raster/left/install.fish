@@ -11,7 +11,9 @@
 #   ~/.config/autostart/raster-left.desktop           start at login (closed)
 #   ~/.local/share/dbus-1/services/org.raster.Left.service   start on the first toggle
 #   ~/.local/share/plasma/plasmoids/org.arndrath.rasterleft  panel icon, replaces the launcher
-#   kglobalaccel: Meta+Backspace -> "Raster: linke Leiste ein/aus" instead of KWin's "Window Restore"
+#   ~/.local/share/locale/<lang>/LC_MESSAGES/{raster-left,plasma_applet_org.arndrath.rasterleft}.mo
+#                                                     translations, built from po/ (German)
+#   kglobalaccel: Meta+Backspace -> "Raster: Toggle Left Sidebar" instead of KWin's "Window Restore"
 #   ~/.config/inputactions/config.yaml                3 fingers right (block between markers)
 # and runs ../kwin/install.fish (script + effect: windows make room, slide, shortcut).
 # Backups (once, before the first change): *.bak-raster-left next to the panel layout, the
@@ -27,6 +29,8 @@ set appletsrc ~/.config/plasma-org.kde.plasma.desktop-appletsrc
 set shortcuts ~/.config/kglobalshortcutsrc
 set toggle "busctl --user call org.raster.Left /left org.raster.Left toggle"
 set meta_backspace 285212675   # Qt key code of Meta+Backspace
+set locale_dir ~/.local/share/locale
+set domains raster-left plasma_applet_org.arndrath.rasterleft
 
 function stop_bar
     pkill -x raster-left
@@ -72,11 +76,14 @@ switch "$argv[1]"
             }'
         kpackagetool6 --type=Plasma/Applet -r org.arndrath.rasterleft >/dev/null 2>&1
         # shortcut: Meta+Backspace back to "Window Restore"
-        set_keys RasterLeftToggle 'Raster: linke Leiste ein/aus' ''
+        set_keys RasterLeftToggle 'Raster: Toggle Left Sidebar' ''
         set_keys 'Window Restore' 'Restore Window' $meta_backspace
         # gesture block
         test -e $gestures; and sed -i '/# raster-left begin/,/# raster-left end/d' $gestures
         rm -f $bin $app $autostart $service ~/.config/rasterleftrc
+        for po in $here/po/*/*.po
+            rm -f $locale_dir/(basename (dirname $po))/LC_MESSAGES/(basename $po .po).mo
+        end
         rmdir ~/.local/share/raster/bin ~/.local/share/raster ~/.local/share/dbus-1/services ~/.local/share/dbus-1 2>/dev/null
         echo "removed. Log out and in again for the gesture. The KWin script keeps its left-bar code (harmless without the bar)."
         exit 0
@@ -100,6 +107,13 @@ string replace @BIN@ $bin < $here/raster-left.desktop > $autostart
 string replace @BIN@ $bin < $here/org.raster.Left.service > $service
 gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.ReloadConfig >/dev/null
 
+# translations (po/<lang>/<domain>.po); English needs none
+for po in $here/po/*/*.po
+    set lang (basename (dirname $po))
+    mkdir -p $locale_dir/$lang/LC_MESSAGES
+    msgfmt -o $locale_dir/$lang/LC_MESSAGES/(basename $po .po).mo $po; or exit 1
+end
+
 # KWin script + effect: room, slide, Meta+Backspace
 fish $here/../kwin/install.fish
 
@@ -116,7 +130,7 @@ plasma_script '
 # Meta+Backspace: from "Window Restore" to the bar
 backup $shortcuts
 set_keys 'Window Restore' 'Restore Window' ''
-set_keys RasterLeftToggle 'Raster: linke Leiste ein/aus' $meta_backspace
+set_keys RasterLeftToggle 'Raster: Toggle Left Sidebar' $meta_backspace
 
 # gesture: 3 fingers right (InputActions reads it at login)
 if test -e $gestures; and not grep -q '# raster-left begin' $gestures
@@ -124,7 +138,7 @@ if test -e $gestures; and not grep -q '# raster-left begin' $gestures
     printf '%s\n' \
         '' \
         '    # raster-left begin' \
-        '    # 3 Finger nach rechts -> linke Leiste auf/zu' \
+        '    # 3 fingers right -> left sidebar open/closed' \
         '    - type: swipe' \
         '      fingers: 3' \
         '      direction: right' \

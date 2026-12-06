@@ -54,7 +54,7 @@ What it writes:
 | `~/.config/autostart/raster-rulers.desktop` | start at login | same |
 | `~/.config/rasterrulersrc` | `[Rulers] Enabled=` (on/off survives a new login) | same |
 | `~/.local/share/kwin/scripts/raster/` | KWin script (updated) | `fish ../kwin/install.fish --remove` (removes the side features too) |
-| `~/.config/kglobalshortcutsrc`, group `[kwin]` | `RasterRulersToggle=Meta+R` | System Settings → Shortcuts → KWin → *Raster: Lineale ein/aus* |
+| `~/.config/kglobalshortcutsrc`, group `[kwin]` | `RasterRulersToggle=Meta+R` | System Settings → Shortcuts → KWin → *Raster: Toggle Rulers* |
 
 ## Commands
 
@@ -68,7 +68,7 @@ What it writes:
 
 D-Bus, same as Meta+R: `gdbus call --session -d org.raster.Rulers -o /rulers -m org.raster.Rulers.toggle` (also `setEnabled true|false`, `enabled`, `visible`).
 
-**Removing completely** also means the KWin script part: `--remove` takes the program away; the script's ruler code then only calls a D-Bus name nobody owns (cheap, harmless). To get rid of it too, install the script from a commit before the rulers (`fish ../kwin/install.fish`) or remove the script with `fish ../kwin/install.fish --remove` (that also ends the side features), and delete *Raster: Lineale ein/aus* in the shortcut settings.
+**Removing completely** also means the KWin script part: `--remove` takes the program away; the script's ruler code then only calls a D-Bus name nobody owns (cheap, harmless). To get rid of it too, install the script from a commit before the rulers (`fish ../kwin/install.fish`) or remove the script with `fish ../kwin/install.fish --remove` (that also ends the side features), and delete *Raster: Toggle Rulers* in the shortcut settings.
 
 ## After a Qt update: it does not start any more
 

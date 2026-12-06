@@ -269,12 +269,12 @@ workspace.cursorPosChanged.connect(() => {
     tellRulers("cursor", p.x, p.y);
 });
 
-registerShortcut("RasterRulersToggle", "Raster: Lineale ein/aus", "Meta+R", () => tellRulers("toggle"));
+registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => tellRulers("toggle"));
 
 // ---- 6. left bar --------------------------------------------------------------------------
 
 // raster-left starts on demand (D-Bus activation) if it is not running yet.
-registerShortcut("RasterLeftToggle", "Raster: linke Leiste ein/aus", "Meta+Backspace",
+registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backspace",
                  () => callDBus("org.raster.Left", "/left", "org.raster.Left", "toggle"));
 
 // ---- wiring -------------------------------------------------------------------------------
