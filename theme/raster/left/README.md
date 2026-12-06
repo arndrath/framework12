@@ -7,15 +7,17 @@ The left bar of the Raster desktop (Block 4, PR A): tools and running programs, 
 - **Windows** (label in IBM Plex Mono capitals, topmuted): every window (KDE's task model), title in Glass TTY, shortened in the middle so the end stays. Solid line on the left = active, dotted = minimised. The active line is one line for the whole list: when another window becomes active it glides there (same duration as Kirigami's long animations, OutCubic; it jumps with *Animation speed: Instant*, and appears in place when no window was active). Click: activate (or minimise if it is already active), middle click: close. Hint on hover: the program's name
 - **Live preview** of a window when the pointer rests on its entry (0.4 s), inside the bar, nothing floats. Previews exist only while the bar is open: closing it ends every PipeWire stream
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
-- left ruler: right next to the bar while it is open, at the edge when it is closed; the top ruler's corner follows it
+- **left ruler** (point 12): drawn by `raster-left` itself, in the same surface as the bar, so it is fixed to it. Closed, the surface is only 14 px wide: the ruler at the screen edge with the corner top left; open, it is bar + ruler at the bar's right edge, and the zone is their width. Same scale, colours and device pixels as the top ruler (`ruler.h`); the pointer mark comes from the KWin script, like for `raster-rulers`. Meta+R switches it with the top ruler; then closed = no surface. In tablet mode it goes with the bar
+- **top left screen corner** (point 14): pushing the pointer into it opens or closes the bar, with KDE's delay and cooldown for screen edges. Not while a window is dragged or resized, not while a full-screen window is up, not in tablet mode
 - only on eDP-1, hidden in tablet mode
 - texts in English, German as a translation (`po/de/`), following *System Settings → Region & Language* (KI18n, gettext)
 
-Toggle, all three the same D-Bus call (`toggle` on `org.raster.Left`):
+Toggle, all four the same D-Bus call (`toggle` on `org.raster.Left`):
 
 | Way | What |
 | --- | --- |
-| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = outline and line, open = the strip left of the line filled. 1 device px strokes like the clock's font, in the colour scheme's text colour |
+| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = outline and line, open = the strip left of the line filled. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
+| top left corner | the pointer pushed into the screen corner (KWin screen edge) |
 | **Meta+Backspace** | KWin script shortcut *Raster: Toggle Left Sidebar* (KWin's *Window Restore* gives up this key, see below) |
 | **3 fingers right** | InputActions gesture (needs a new login after installing) |
 
@@ -27,7 +29,7 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 
 | File | What |
 | --- | --- |
-| `main.cpp`, `qml/Bar.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt |
+| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt |
 | `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
 | `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
 | `plasmoid/org.arndrath.rasterleft/` | panel icon and name |
@@ -39,8 +41,8 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 `raster-left` is a small Qt program with one layer-shell surface (top layer, which is KWin's dock layer, like the kitty side): anchored left, top and bottom, exclusive zone = width. KWin places it below the top bar and right of the dock. Closing hides the window, which destroys the surface; opening shows it again. KWin sees a window come and go, the same as with the right side:
 
 - the KWin script `raster` (`../kwin/`) moves free windows out of its strip and back, and owns the shortcut
-- the effect `rasterslide` slides it in from the left screen edge and lets the windows and the left ruler glide along
-- the left ruler (`../rulers/`) is a bottom-layer zone, so KWin puts it right of the bar by itself. The script tells `raster-rulers` where the reserves are; while the bar is open it reports the top ruler from the bar's left edge, so the top ruler runs on under the bar (no gap while it slides) and its scale starts right of the left ruler
+- the effect `rasterslide` slides it in and out and lets the windows glide along. Opening and closing each make the surface anew (ruler alone ↔ bar + ruler); the effect tells them apart by width. The wide one slides so that its ruler starts or ends exactly at the narrow one's place; the narrow one vanishes at once when the bar opens and stays hidden while the bar slides out. Rulers on or off while the bar is open: the surface changes width in place, no slide
+- the script tells `raster-rulers` where `raster-left` ends (its corner ends there) and reports the top ruler from `raster-left`'s left edge, so it runs on under the bar; it tells `raster-left` where KWin put it (`surfaceGeometry`, the ruler counts from the screen top), the pointer (`cursor`), full screen (`fullScreen`, the ruler is then plain black) and Meta+R (`setRulers`)
 
 Window list and previews come from the same QML modules as Plasma's task manager: `org.kde.taskmanager` (`TasksModel` over `org_kde_plasma_window_management`, `ScreencastingRequest` over `zkde_screencast_unstable_v1`) and `org.kde.pipewire` (`PipeWireSourceItem`, DMA-BUF). KWin 6.8.4 does not restrict these interfaces for ordinary programs (test in Block 4, step 0); the desktop file still asks for exactly these two with `X-KDE-Wayland-Interfaces`, in case KWin checks them again later. Nothing else (no `fake_input`, no `keystate`).
 
@@ -121,6 +123,7 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - free test windows: 100 → 330 (bar + ruler), a 1400 px wide one narrower (1206), others stay; together with the right side open, all fit between both; bar closed with the side still open, then side closed: every window back at its exact old place
 - right side alone, before and after the change to the script: same geometry open and closed (560 / 910 px etc.)
 - D-Bus toggle, Meta+Backspace action (via kglobalaccel), panel icon closed (outline) and open (strip filled) (screenshots), name the same size and font as the clock
+- left ruler in the bar's surface (point 12): closed 14 px at the edge with the empty corner, open at the bar's right edge, the same tick pattern in both (screenshots, 4× zoom); slow motion (factor 8): opening, the ruler hangs on the bar from the screen edge on; closing, bar and ruler slide out together, the narrow ruler stays hidden until the end; 5 quick toggles go on from where they are (effect log); Meta+R (action via kglobalaccel) takes both rulers away and brings them back
 - English by default (en_GB), German with `LANGUAGE=de` (screenshot: Dateien, Passwörter, FENSTER)
 - 5 toggles 30–90 ms apart, three runs, with the effect's log: every turn starts where the bar is painted (e.g. close from −94 px in 146 ms instead of 220 ms from 0); the left ruler stays on the bar's track within 1–4 px for one frame (the effect's clock counts whole ms), also when KWin moves it before the effect hears of the toggle
 - tools with YAMIS icons, no label above them, label *Fenster*; active line on Firefox, then on Dolphin after switching
@@ -128,4 +131,4 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - slow-motion run (animation factor 8): bar slides in from the left edge and out, windows glide along
 - live previews: 3 at once (two terminals redrawing 20×/s): raster-left 5 %, KWin 16 % of one core (closed: 0 % / 10 %); after closing no PipeWire screencast node is left
 
-Not tested: pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.
+Not tested: the top left corner and hovering the icon (no pointer input from the session), pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.

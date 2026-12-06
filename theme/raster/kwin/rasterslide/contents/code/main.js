@@ -3,7 +3,14 @@
 // 2. The right side (kitty panel) slides in from the right edge and out again, the left bar
 //    (raster-left) from the left edge. Windows that move because of them (the script moves free
 //    windows out of the way and back, KWin fits maximised ones) glide along at the same time
-//    instead of jumping. With the left bar, the left ruler glides along too.
+//    instead of jumping. The left ruler is part of the bar's surface (raster-left draws it at
+//    the bar's right edge), so it travels with the bar by itself.
+//
+// raster-left has two shapes, each a window of its own: the ruler alone (14 px wide, at the
+// screen edge) while the bar is closed, and bar + ruler while it is open. Opening closes the
+// narrow one and adds the wide one, closing the other way round. The wide one slides so that
+// its ruler starts or ends exactly where the narrow one is; the narrow one vanishes at once
+// when it goes and stays hidden while the bar slides out over its place.
 //
 // Durations go through animationTime(), so they follow the global animation speed. With
 // "Animation speed: Instant" (reduced motion) KWin hands out 1 ms: then nothing is animated.
@@ -57,9 +64,17 @@ function isRightSide(w) {
         && w.width <= s.width * 0.6;
 }
 
-function isLeftBar(w) {
-    return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left" && !!w.screen;
-}
+const NARROW = 20;                 // raster-left this narrow (or less) is the ruler alone
+
+function isRasterLeft(w) { return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left" && !!w.screen; }
+function isLeftBar(w) { return isRasterLeft(w) && w.width > NARROW; }
+function isLeftRuler(w) { return isRasterLeft(w) && w.width <= NARROW; }
+
+// How wide the ruler at the bar's right edge is (0: rulers off). Learnt from the narrow window
+// that went just before the bar opened, and from the bar changing width while open (Meta+R).
+let barRuler = 0;
+let narrowGone = { width: 0, t: -1e9 };
+let wideGone = -1e9;
 
 function sideOf(w) { return isLeftBar(w) ? "left" : isRightSide(w) ? "right" : null; }
 
@@ -142,9 +157,12 @@ function sideToggled(w, opening, which) {
         cancel(prev.ids);
     }
 
-    // Right side: in from the right edge. Left bar: in from the left screen edge, so it starts
-    // fully off the screen (while the dock is still there, it passes over it).
-    const away = which === "right" ? w.width : -(w.x - w.screen.geometry.x + w.width);
+    // Right side: in from the right edge. Left bar with the ruler: its ruler starts where the
+    // narrow ruler was. Without rulers: in from the left screen edge, fully off the screen
+    // (while the dock is still there, it passes over it).
+    if (which === "left" && opening) barRuler = Date.now() - narrowGone.t < 200 ? narrowGone.width : 0;
+    const away = which === "right" ? w.width
+        : barRuler > 0 ? -(w.width - barRuler) : -(w.x - w.screen.geometry.x + w.width);
     const from = at !== null ? at : opening ? away : 0;
     const to = opening ? 0 : away;
     const dur = away ? Math.round(d * Math.min(1, Math.abs(to - from) / Math.abs(away))) : d;
@@ -195,7 +213,10 @@ function reversal(w) {
 }
 
 function changed(w, oldGeometry) {
-    if (w.deleted || w.move || w.resize || !(w.normalWindow || w.dialog) || sideOf(w)) return;
+    // The bar changes width in place when the rulers go on or off while it is open.
+    if (isLeftBar(w) && !w.deleted && Math.abs(w.width - oldGeometry.width) <= NARROW)
+        barRuler = Math.max(0, barRuler + w.width - oldGeometry.width);
+    if (w.deleted || w.move || w.resize || !(w.normalWindow || w.dialog) || sideOf(w) || isRasterLeft(w)) return;
     const old = { x: oldGeometry.x, y: oldGeometry.y, width: oldGeometry.width, height: oldGeometry.height };
     if (Math.abs(old.x - w.x) < EPS && Math.abs(old.y - w.y) < EPS
         && Math.abs(old.width - w.width) < EPS && Math.abs(old.height - w.height) < EPS) return;
@@ -234,14 +255,32 @@ function watch(w) {
     w.windowFrameGeometryChanged.connect(changed);
 }
 
+// The narrow ruler: hidden while the bar slides out over its place (the bar's own ruler
+// arrives there at the end), gone at once when the bar opens (the bar's ruler starts there).
+function narrowAdded(w) {
+    const s = slides.left;
+    const left = s && s.to !== 0 ? s.start + s.dur - Date.now() : 0;
+    if (Date.now() - wideGone > 200 || left <= 0) return;      // rulers switched on: KWin's usual way
+    effect.grab(w, Effect.WindowAddedGrabRole);
+    animate({ window: w, duration: left, animations: [{ type: Effect.Opacity, from: 0, to: 0 }] });
+}
+function narrowClosed(w) {
+    narrowGone = { width: w.width, t: Date.now() };
+    effect.grab(w, Effect.WindowClosedGrabRole);
+    animate({ window: w, duration: 1, animations: [{ type: Effect.Opacity, from: 0, to: 0 }] });
+}
+
 effects.windowAdded.connect(w => {
     watch(w);
+    if (isLeftRuler(w)) { narrowAdded(w); return; }
     const which = sideOf(w);
     if (which) sideToggled(w, true, which);
 });
 effects.windowClosed.connect(w => {
     glides.delete(w);
     rulerStart.delete(w);
+    if (isLeftRuler(w)) { narrowClosed(w); return; }
+    if (isLeftBar(w)) wideGone = Date.now();
     const which = sideOf(w);
     if (which) sideToggled(w, false, which);
 });

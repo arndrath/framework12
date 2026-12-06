@@ -1,7 +1,9 @@
-// Raster rulers (Block 2): two rulers in the black frame of the Raster desktop.
+// Raster rulers (Block 2): the top ruler in the black frame of the Raster desktop.
 //
-// Top ruler right under the top bar, left ruler at the left edge of the paper below it, 14 px
-// thick. Zero is the screen edge.
+// Right under the top bar, 14 px thick. Zero is the screen edge. The left ruler and the corner
+// top left are drawn by the left bar raster-left (theme/raster/left), in the same surface as
+// the bar, so the ruler is fixed to it (Block 4). This program learns where they end
+// (geometry() with a tall rectangle) and starts its scale right of them.
 //
 // The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines up
 // with the wallpaper grid, which is rendered in device pixels from the screen edge: a tick
@@ -9,15 +11,13 @@
 // pointer mark stay in logical px; the mark is snapped to the device pixel under the pointer.
 // Every line is one device pixel wide.
 //
-// Each ruler is two layer-shell surfaces:
+// The ruler is two layer-shell surfaces:
 //
 //   reserve  bottom layer, exclusive zone 14 px, plain black. It takes the place: KWin arranges
-//            the top layer first (top bar, the kitty side) and the bottom layer after it, so
-//            the top reserve ends at the right side when it is open and both sit below the top
-//            bar. Within the layer KWin goes by mapping order: the top reserve is mapped first,
-//            so it starts at the left dock and owns the 14×14 corner; the left one starts below.
-//            Windows end flush with the reserves (maximised ones by KWin, free ones are moved
-//            by the KWin script "raster").
+//            the top layer first (top bar, the kitty side, raster-left with the left ruler) and
+//            the bottom layer after it, so the reserve sits below the top bar, right of the left
+//            ruler and ends at the right side when it is open. Windows end flush with it
+//            (maximised ones by KWin, free ones are moved by the KWin script "raster").
 //   face     top layer, no zone of its own, placed exactly over its reserve. It draws the scale
 //            and the pointer mark, above windows and their shadows (which would darken the
 //            bottom layer). It is hidden while a full-screen window is on the screen. The top
@@ -76,7 +76,7 @@ using LS = LayerShellQt::Window;
 class Reserve : public QRasterWindow
 {
 public:
-    enum Edge { Top, Left };
+    enum Edge { Top };
 
     Reserve(Edge edge, QScreen *screen)
     {
@@ -86,26 +86,18 @@ public:
         ls->setScreen(screen);
         ls->setLayer(LS::LayerBottom);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
-        ls->setScope(edge == Top ? QStringLiteral("raster-rulers-top") : QStringLiteral("raster-rulers-left"));
+        Q_UNUSED(edge)
+        ls->setScope(QStringLiteral("raster-rulers-top"));
         ls->setExclusiveZone(THICKNESS);
-        if (edge == Top) {
-            ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft | LS::AnchorRight));
-            ls->setDesiredSize(QSize(0, THICKNESS));        // 0: as long as KWin allows
-            resize(screen->geometry().width(), THICKNESS);
-        } else {
-            ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorBottom));
-            ls->setDesiredSize(QSize(THICKNESS, 0));
-            resize(THICKNESS, screen->geometry().height());
-        }
+        ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft | LS::AnchorRight));
+        ls->setDesiredSize(QSize(0, THICKNESS));            // 0: as long as KWin allows
+        resize(screen->geometry().width(), THICKNESS);
     }
-
-    std::function<void()> firstPaint;
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter(this).fillRect(QRect(QPoint(), size()), FRAME);
-        if (firstPaint) QTimer::singleShot(0, std::exchange(firstPaint, nullptr));
     }
 };
 
@@ -146,8 +138,8 @@ public:
     }
     bool placed() const { return m_place.isValid(); }
 
-    // Top face: where the empty corner ends (right edge of the left ruler), logical px from the
-    // screen edge. Left of it nothing is drawn: there is the left ruler, or the left bar over it.
+    // Top face: where the empty corner ends (right edge of the left ruler in raster-left),
+    // logical px from the screen edge. Left of it nothing is drawn: there is raster-left.
     void setCornerEnd(int x)
     {
         if (x == m_cornerEnd) return;
@@ -296,21 +288,18 @@ public Q_SLOTS:
         const QRect g = m_screen->geometry();
         const bool inside = fx >= g.x() && fx < g.x() + g.width() && fy >= g.y() && fy < g.y() + g.height();
         m_topFace->setMark(inside ? fx - g.x() : NAN);
-        m_leftFace->setMark(inside ? fy - g.y() : NAN);
+        Q_UNUSED(fy)
     }
 
-    // Where KWin placed one of the reserves. The wide one belongs to the top ruler.
+    // Where KWin placed the reserve (wide), or where the left ruler in raster-left is (tall):
+    // the top ruler's empty corner ends at its right edge.
     Q_SCRIPTABLE void geometry(int x, int y, int w, int h)
     {
         if (!m_topFace) return;
         const QRect g = m_screen->geometry();
         const QRect r(qRound(x / FIXED) - g.x(), qRound(y / FIXED) - g.y(), qRound(w / FIXED), qRound(h / FIXED));
-        if (r.width() > r.height()) {
-            m_topFace->place(r);
-        } else {
-            m_leftFace->place(r);
-            m_topFace->setCornerEnd(r.x() + r.width());   // the corner follows the left ruler
-        }
+        if (r.width() > r.height()) m_topFace->place(r);
+        else m_topFace->setCornerEnd(r.x() + r.width());
         showFaces();
     }
 
@@ -353,8 +342,7 @@ private:
 
     void showFaces()
     {
-        for (Face *f : {m_topFace.get(), m_leftFace.get()})
-            if (f) f->setVisible(f->placed() && !m_fullScreen);
+        if (m_topFace) m_topFace->setVisible(m_topFace->placed() && !m_fullScreen);
     }
 
     void apply()
@@ -364,25 +352,16 @@ private:
         if (debug()) qInfo("raster-rulers: enabled %d, tablet %d, screen %s", m_enabled, m_tablet, s ? "yes" : "no");
 
         if (m_topReserve && (!want || m_screen != s)) {
-            m_leftFace.reset();
             m_topFace.reset();
-            m_leftReserve.reset();
             m_topReserve.reset();
             m_screen = nullptr;
         }
         if (!want || m_topReserve) return;
 
-        // The faces wait for the KWin script to say where the reserves are (geometry).
+        // The face waits for the KWin script to say where the reserve is (geometry).
         m_screen = s;
         m_topFace = std::make_unique<Face>(Face::Top, s);
-        m_leftFace = std::make_unique<Face>(Face::Left, s);
-        // The top reserve must be mapped before the left one (see the top of this file).
         m_topReserve = std::make_unique<Reserve>(Reserve::Top, s);
-        m_topReserve->firstPaint = [this, s] {
-            if (!m_topReserve || m_leftReserve) return;
-            m_leftReserve = std::make_unique<Reserve>(Reserve::Left, s);
-            m_leftReserve->show();
-        };
         m_topReserve->show();
     }
 
@@ -391,8 +370,8 @@ private:
     bool m_tablet = false;
     bool m_fullScreen = false;
     QScreen *m_screen = nullptr;
-    std::unique_ptr<Reserve> m_topReserve, m_leftReserve;
-    std::unique_ptr<Face> m_topFace, m_leftFace;
+    std::unique_ptr<Reserve> m_topReserve;
+    std::unique_ptr<Face> m_topFace;
 };
 
 int main(int argc, char **argv)

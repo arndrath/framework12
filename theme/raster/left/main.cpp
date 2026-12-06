@@ -6,12 +6,22 @@
 // like the kitty side on the right. KWin sees a window come and go; the KWin script "raster"
 // makes room for it and the effect "rasterslide" slides it in and out.
 //
-// The content is QML (qml/Bar.qml): tools, running programs (TasksModel), live previews only
-// while the bar is open (ScreencastingRequest + PipeWire).
+// The content is QML (qml/Main.qml): the bar (qml/Bar.qml: tools, running programs, live
+// previews only while the bar is open) and the left ruler at its right edge (ruler.h). The
+// ruler lives in the same surface, so it is fixed to the bar. Closed, the surface is only the
+// ruler, 14 px wide at the screen edge, with the corner top left; open, it is bar + ruler, and
+// its zone is their width. With the rulers off (Meta+R) or in tablet mode: closed = no surface.
+// The KWin effect "rasterslide" tells the two apart by width (ruler only: 14 px).
 //
 // D-Bus org.raster.Left at /left:
 //   toggle(), setOpen(bool), property open (bool, with PropertiesChanged for the panel icon)
-// The panel icon, the shortcut Meta+Backspace (KWin script) and the gesture call toggle().
+//   from the KWin script (positions in 1/256 px, like for raster-rulers):
+//     cursor(ii)           pointer position, for the ruler's mark
+//     surfaceGeometry(iiii) where KWin put this surface (the ruler counts from the screen top)
+//     fullScreen(i)        a full-screen window is up on eDP-1: the ruler draws only black
+//     setRulers(b)         rulers on or off (Meta+R, also read from ~/.config/rasterrulersrc)
+// The panel icon, the shortcut Meta+Backspace and the top left screen corner (KWin script) and
+// the gesture call toggle().
 
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -31,6 +41,10 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <LayerShellQt/Window>
+
+#include "ruler.h"
+
+#include <cmath>
 
 #include <memory>
 
@@ -64,6 +78,10 @@ class Left : public QObject
     Q_CLASSINFO("D-Bus Interface", "org.raster.Left")
     Q_PROPERTY(bool open READ open NOTIFY openChanged SCRIPTABLE true)
     Q_PROPERTY(int barWidth READ barWidth CONSTANT)
+    Q_PROPERTY(bool rulers READ rulers NOTIFY rulersChanged)          // the left ruler is shown
+    Q_PROPERTY(qreal surfaceY READ surfaceY NOTIFY surfaceChanged)    // logical px from the screen top
+    Q_PROPERTY(qreal markY READ markY NOTIFY markChanged)             // pointer, from the screen top; NaN: none
+    Q_PROPERTY(bool fullScreen READ isFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(QVariantList tools READ tools CONSTANT)
 
 public:
@@ -83,6 +101,11 @@ public:
                                        {QStringLiteral("icon"), iconOf(app)}});
         }
 
+        // The rulers' own switch (Meta+R), kept by raster-rulers; the KWin script passes changes on.
+        QSettings rulers(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/rasterrulersrc"),
+                         QSettings::IniFormat);
+        m_rulers = rulers.value(QStringLiteral("Rulers/Enabled"), true).toBool();
+
         auto bus = QDBusConnection::sessionBus();
         QDBusInterface tablet(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"),
                               QStringLiteral("org.kde.KWin.TabletModeManager"), bus);
@@ -90,14 +113,21 @@ public:
         bus.connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
                     QStringLiteral("tabletModeChanged"), this, SLOT(tabletModeChanged(bool)));
 
-        auto later = [this] { QTimer::singleShot(0, this, &Left::apply); };
+        auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
         connect(qGuiApp, &QGuiApplication::screenAdded, this, later);
         connect(qGuiApp, &QGuiApplication::screenRemoved, this, later);
     }
 
     bool open() const { return m_open; }
     int barWidth() const { return m_width; }
+    bool rulers() const { return m_rulers && !m_tablet; }
+    qreal surfaceY() const { return m_surfaceY; }
+    qreal markY() const { return m_markY; }
+    bool isFullScreen() const { return m_fullScreen; }
     QVariantList tools() const { return m_tools; }
+
+    // At start: the ruler alone, if the rulers are on.
+    void show() { apply(false); }
 
     // Start a program by its desktop file id (tools). kstart goes through KService, like a launcher.
     Q_INVOKABLE void launch(const QString &app)
@@ -114,7 +144,7 @@ public Q_SLOTS:
         if (on == m_open) return;
         m_open = on;
         if (debug()) qInfo("raster-left: open %d", on);
-        apply();
+        apply(true);
         Q_EMIT openChanged();
         // Qt does not send PropertiesChanged by itself; the panel icon listens for it.
         QDBusMessage m = QDBusMessage::createSignal(QLatin1String(PATH), QStringLiteral("org.freedesktop.DBus.Properties"),
@@ -123,14 +153,58 @@ public Q_SLOTS:
         QDBusConnection::sessionBus().send(m);
     }
 
+    Q_SCRIPTABLE void setRulers(bool on)
+    {
+        if (on == m_rulers) return;
+        m_rulers = on;
+        apply(false);                                // in place: no slide
+        Q_EMIT rulersChanged();
+    }
+
+    Q_SCRIPTABLE void cursor(int x, int y)
+    {
+        QScreen *s = builtInScreen();
+        if (!s) return;
+        const qreal fx = x / 256.0, fy = y / 256.0;
+        const QRect g = s->geometry();
+        const bool inside = fx >= g.x() && fx < g.x() + g.width() && fy >= g.y() && fy < g.y() + g.height();
+        const qreal m = inside ? fy - g.y() : qQNaN();
+        if (m == m_markY || (std::isnan(m) && std::isnan(m_markY))) return;
+        m_markY = m;
+        Q_EMIT markChanged();
+    }
+
+    Q_SCRIPTABLE void surfaceGeometry(int x, int y, int w, int h)
+    {
+        Q_UNUSED(x) Q_UNUSED(w) Q_UNUSED(h)
+        QScreen *s = builtInScreen();
+        const qreal sy = y / 256.0 - (s ? s->geometry().y() : 0);
+        if (sy == m_surfaceY) return;
+        m_surfaceY = sy;
+        Q_EMIT surfaceChanged();
+    }
+
+    Q_SCRIPTABLE void fullScreen(int on)
+    {
+        if (bool(on) == m_fullScreen) return;
+        m_fullScreen = on;
+        Q_EMIT fullScreenChanged();
+    }
+
 Q_SIGNALS:
     void openChanged();
+    void rulersChanged();
+    void surfaceChanged();
+    void markChanged();
+    void fullScreenChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
     {
         m_tablet = on;
         if (on) setOpen(false);
+        apply(false);                                // the ruler goes too
+        Q_EMIT rulersChanged();
     }
 
 private:
@@ -173,27 +247,40 @@ private:
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);   // clicks must not take focus from the windows it lists
         ls->setScope(QStringLiteral("raster-left"));
         ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorBottom));
-        ls->setExclusiveZone(m_width);
-        ls->setDesiredSize(QSize(m_width, 0));           // 0: as high as KWin allows
-        m_view->resize(m_width, s->geometry().height());
         m_view->setResizeMode(QQuickView::SizeRootObjectToView);
         KLocalization::setupLocalizedContext(m_view->engine());   // i18n() in QML
         m_view->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
         // Test: show the live preview of every window, not only the hovered one (load, streams).
         m_view->rootContext()->setContextProperty(QStringLiteral("previewTest"), qEnvironmentVariableIsSet("RASTER_LEFT_PREVIEW_TEST"));
-        m_view->setSource(QUrl(QStringLiteral("qrc:/raster-left/Bar.qml")));
+        m_view->setSource(QUrl(QStringLiteral("qrc:/raster-left/Main.qml")));
         for (const auto &e : m_view->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
     }
 
-    void apply()
+    // How wide the surface is now: bar + ruler, the ruler alone, or nothing (0).
+    int surfaceWidth() const
+    {
+        return (m_open ? m_width : 0) + (rulers() ? RulerItem::THICKNESS : 0);
+    }
+
+    // toggled: the bar opened or closed. Then the surface is made anew, so KWin sees one window
+    // go and another come, and the effect slides the bar. Otherwise (rulers on or off) it
+    // changes size in place, without a slide.
+    void apply(bool toggled)
     {
         QScreen *s = builtInScreen();
         if (!s && m_open) { setOpen(false); return; }
-        if (!m_open) {
+        const int w = s ? surfaceWidth() : 0;
+        if (w == 0) {
             if (m_view) m_view->hide();
             return;
         }
         ensureView(s);
+        const bool shown = m_view->isVisible();
+        if (shown && toggled) m_view->hide();        // the old surface keeps its last picture
+        LS *ls = LS::get(m_view.get());
+        ls->setExclusiveZone(w);
+        ls->setDesiredSize(QSize(w, 0));             // 0: as high as KWin allows
+        m_view->resize(w, s->geometry().height());
         m_view->show();
     }
 
@@ -202,12 +289,17 @@ private:
     QVariantList m_tools;
     bool m_open = false;
     bool m_tablet = false;
+    bool m_rulers = true;
+    bool m_fullScreen = false;
+    qreal m_surfaceY = 0;
+    qreal m_markY = qQNaN();
     std::unique_ptr<QQuickView> m_view;
 };
 
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    qmlRegisterType<RulerItem>("org.raster.left", 1, 0, "Ruler");
     KLocalizedString::setApplicationDomain("raster-left");   // ~/.local/share/locale/<lang>/LC_MESSAGES/raster-left.mo
     QGuiApplication::setDesktopFileName(QStringLiteral("raster-left"));
     app.setQuitOnLastWindowClosed(false);
@@ -220,6 +312,7 @@ int main(int argc, char **argv)
     Left left;
     bus.registerObject(QLatin1String(PATH), &left, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableProperties);
     if (app.arguments().contains(QStringLiteral("--open"))) left.setOpen(true);
+    else left.show();                                // the ruler alone
     return app.exec();
 }
 

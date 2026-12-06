@@ -44,15 +44,21 @@ function isRightSide(w) {
         && g.width <= s.width * 0.6;
 }
 
-// The left bar: the raster-left surface. It is in the dock layer only while it is open.
-function isLeftBar(w) {
+// raster-left: the left bar with the left ruler at its right edge, in one surface (dock
+// layer). Closed, the surface is the ruler alone, 14 px wide; that one is no side, it only
+// holds the ruler's zone like any panel. With the rulers off, closed = no surface.
+const NARROW = 20;
+function isRasterLeft(w) {
     return w && !w.deleted && w.resourceClass === "raster-left" && w.layer === DOCK_LAYER && !!w.output;
 }
+function isLeftBar(w) { return isRasterLeft(w) && w.frameGeometry.width > NARROW; }
+let leftSurface = null;          // the raster-left surface that is shown, wide or narrow
 
 function sideOf(w) { return isLeftBar(w) ? "left" : isRightSide(w) ? "right" : null; }
 
-// The rulers: raster-rulers surfaces. KWin counts layer-shell surfaces as normal windows.
-// Each ruler is a reserve (bottom layer, holds the zone) and a face on top of it (dock layer).
+// The rulers: raster-rulers surfaces (the top ruler; the left one is in raster-left). KWin counts
+// layer-shell surfaces as normal windows. The ruler is a reserve (bottom layer, holds the
+// zone) and a face on top of it (dock layer).
 function isRuler(w) {
     return w && !w.deleted && w.resourceClass === "raster-rulers";
 }
@@ -168,7 +174,7 @@ function sideOpened(which, w) {
 // all live in the dock layer, where the last mapped surface is on top. A ruler face that shows
 // up again while a side is open (after full screen, Meta+R) would cover the side's top edge.
 function keepSideOnTop() {
-    for (const w of [sides.left, sides.right]) if (w) workspace.raiseWindow(w);
+    for (const w of [leftSurface, sides.right]) if (w && !w.deleted) workspace.raiseWindow(w);
 }
 
 // A side may get its final place only after it shows up, and it changes size when the screen
@@ -211,6 +217,7 @@ function centreKRunner(w) {
 // ---- 5. rulers ----------------------------------------------------------------------------
 
 const RULERS = ["org.raster.Rulers", "/rulers", "org.raster.Rulers"];
+const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
 const RULER_SCREEN = "eDP-1";
 const rulers = new Set();         // ruler reserves while they are shown
 
@@ -219,18 +226,24 @@ const rulers = new Set();         // ruler reserves while they are shown
 function fixed(v) { return Math.round(v * 256) | 0; }
 function tellRulers(method, ...args) { callDBus(...RULERS, method, ...args.map(fixed)); }
 
-// Tell raster-rulers where its reserves are. While the left bar is open, the top reserve starts
-// right of it; the top ruler is still drawn from the left edge of the frame, under the bar (like
-// it runs on under the right side), so it does not open a gap while the bar slides.
+// Tell raster-rulers where its reserve is, and where raster-left ends (its corner ends there).
+// The reserve starts right of raster-left; the top ruler is still drawn from raster-left's left
+// edge, under it (like it runs on under the right side), so it does not open a gap while the
+// bar slides. raster-left learns where KWin put it: its ruler counts from the screen top.
 function reportRulers() {
+    const L = leftSurface;
     for (const r of rulers) {
         const g = copy(r.frameGeometry);
-        const L = sides.left;
         if (g.width > g.height && L && L.output === r.output && L.frameGeometry.x < g.x) {
             g.width += g.x - L.frameGeometry.x;
             g.x = L.frameGeometry.x;
         }
         tellRulers("geometry", g.x, g.y, g.width, g.height);
+    }
+    if (L) {
+        const g = L.frameGeometry;
+        tellRulers("geometry", g.x + g.width - 14, g.y, 14, g.height);
+        callDBus(...LEFT, "surfaceGeometry", fixed(g.x), fixed(g.y), fixed(g.width), fixed(g.height));
     }
 }
 
@@ -245,13 +258,17 @@ function rulerShown(r) {
 
 // Full screen: the faces of the rulers hide while a full-screen window is up on their screen.
 let lastFullScreen = null;
-function reportFullScreen() {
-    const on = workspace.windowList().some(w => !w.deleted && w.fullScreen && !w.minimized
+function fullScreenUp() {
+    return workspace.windowList().some(w => !w.deleted && w.fullScreen && !w.minimized
         && w.output && w.output.name === RULER_SCREEN && (w.onAllDesktops || w.desktops.includes(workspace.currentDesktop)));
+}
+function reportFullScreen() {
+    const on = fullScreenUp();
     if (on === lastFullScreen) return;
     lastFullScreen = on;
     log("full screen " + on);
     tellRulers("fullScreen", on ? 1 : 0);
+    if (leftSurface) callDBus(...LEFT, "fullScreen", on ? 1 : 0);
 }
 workspace.currentDesktopChanged.connect(reportFullScreen);
 
@@ -267,15 +284,29 @@ workspace.cursorPosChanged.connect(() => {
     if (lastCursor && lastCursor.x === p.x && lastCursor.y === p.y) return;
     lastCursor = { x: p.x, y: p.y };
     tellRulers("cursor", p.x, p.y);
+    if (leftSurface) callDBus(...LEFT, "cursor", fixed(p.x), fixed(p.y));
 });
 
-registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => tellRulers("toggle"));
+// Meta+R: raster-rulers keeps the switch (rasterrulersrc); raster-left follows its answer.
+registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => {
+    tellRulers("toggle");
+    callDBus(...RULERS, "enabled", on => callDBus(...LEFT, "setRulers", !!on));
+});
 
 // ---- 6. left bar --------------------------------------------------------------------------
 
 // raster-left starts on demand (D-Bus activation) if it is not running yet.
 registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backspace",
-                 () => callDBus("org.raster.Left", "/left", "org.raster.Left", "toggle"));
+                 () => callDBus(...LEFT, "toggle"));
+
+// The pointer pushed into the top left corner toggles the bar too. KDE's delay and cooldown
+// for screen edges apply (System Settings → Screen Edges). Not while a window is dragged or
+// resized, and not while a full-screen window is up; in tablet mode raster-left stays closed.
+registerScreenEdge(KWin.ElectricTopLeft, () => {
+    if (workspace.windowList().some(w => !w.deleted && (w.move || w.resize))) return;
+    if (fullScreenUp()) return;
+    callDBus(...LEFT, "toggle");
+});
 
 // ---- wiring -------------------------------------------------------------------------------
 
@@ -289,7 +320,15 @@ function hook(w) {
         centreKRunner(w);
         return;
     }
-    if ((w.resourceClass === "kitty" || w.resourceClass === "raster-left") && w.layer === DOCK_LAYER) { watchSide(w); return; }
+    if (isRasterLeft(w)) {
+        leftSurface = w;
+        w.frameGeometryChanged.connect(() => { if (leftSurface === w) reportRulers(); });
+        lastFullScreen = null;
+        reportFullScreen();
+        if (isLeftBar(w)) watchSide(w); else { reportRulers(); keepSideOnTop(); }
+        return;
+    }
+    if (w.resourceClass === "kitty" && w.layer === DOCK_LAYER) { watchSide(w); return; }
     if (isRuler(w)) { if (isRulerReserve(w)) rulerShown(w); else keepSideOnTop(); return; }
 
     w.fullScreenChanged.connect(reportFullScreen);
@@ -309,6 +348,7 @@ function hook(w) {
 workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
+    if (leftSurface === w) leftSurface = null;
     saved.delete(w);
     sideClosed(w);
     rulerHidden(w);

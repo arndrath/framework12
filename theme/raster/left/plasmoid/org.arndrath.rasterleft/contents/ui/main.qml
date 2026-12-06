@@ -3,8 +3,8 @@
 //
 // The icon is the usual sidebar icon without an arrow: a frame with a vertical line near its
 // left side. Closed: only the outline and the line. Open: the strip left of the line is filled.
-// One device pixel strokes, like the clock's Glass TTY, in the colour scheme's text colour,
-// snapped to device pixels so they stay sharp at 125 %.
+// One device pixel strokes, like the clock's Glass TTY, snapped to device pixels so they stay
+// sharp at 125 %. At rest topmuted, on hover topink.
 //
 // Texts: English, German from the translation (po/de/plasma_applet_org.arndrath.rasterleft.po),
 // following System Settings → Region & Language.
@@ -29,6 +29,7 @@ PlasmoidItem {
 
     // Raster tokens: topink for the name; the icon follows the colour scheme.
     readonly property color topink: "#f2f2f2"
+    readonly property color topmuted: "#8a8a8a"
 
     // State of the bar: property "open" of org.raster.Left, updated by PropertiesChanged.
     // Reading it starts raster-left (D-Bus activation) if it is not running yet.
@@ -74,7 +75,7 @@ PlasmoidItem {
                     id: glyph
                     anchors.verticalCenter: parent.verticalCenter
                     width: 20 * rep.px; height: 20 * rep.px
-                    readonly property color ink: Kirigami.Theme.textColor
+                    readonly property color ink: mouse.containsMouse ? root.topink : root.topmuted
 
                     component Bar: Rectangle {
                         property int dx; property int dy; property int dw; property int dh
