@@ -249,6 +249,8 @@ function reportRulers() {
     }
 }
 
+let lastFullScreen = null;            // last full-screen state sent (see reportFullScreen)
+
 function rulerShown(r) {
     rulers.add(r);
     r.frameGeometryChanged.connect(() => { reportRulers(); stripsChanged(); });  // sides, rotation
@@ -259,7 +261,6 @@ function rulerShown(r) {
 }
 
 // Full screen: the faces of the rulers hide while a full-screen window is up on their screen.
-let lastFullScreen = null;
 function fullScreenUp() {
     return workspace.windowList().some(w => !w.deleted && w.fullScreen && !w.minimized
         && w.output && w.output.name === RULER_SCREEN && (w.onAllDesktops || w.desktops.includes(workspace.currentDesktop)));
@@ -287,7 +288,26 @@ workspace.cursorPosChanged.connect(() => {
     lastCursor = { x: p.x, y: p.y };
     tellRulers("cursor", p.x, p.y);
     if (leftSurface) callDBus(...LEFT, "cursor", fixed(p.x), fixed(p.y));
+    cornerReport(p);
 });
+
+// The top left corner of eDP-1: within CORNER_REACH px of it the pointer goes to raster-left
+// (corner(x, y), offsets from the corner in 1/256 px), which fills the panel icon and toggles
+// the bar in the corner. Leaving the reach sends corner(-1, -1) once. Nothing while a window is
+// dragged or resized or a full-screen window is up (also -1). No KWin screen edge: no glow.
+const CORNER_REACH = 40;
+let cornerSent = false;
+function cornerReport(p) {
+    const out = workspace.screens.find(o => o.name === RULER_SCREEN);
+    if (!out) return;
+    const dx = p.x - out.geometry.x, dy = p.y - out.geometry.y;
+    let inside = dx >= 0 && dy >= 0 && dx <= CORNER_REACH && dy <= CORNER_REACH;
+    if (inside && (fullScreenUp() || workspace.windowList().some(w => !w.deleted && (w.move || w.resize))))
+        inside = false;
+    if (!inside && !cornerSent) return;
+    cornerSent = inside;
+    callDBus(...LEFT, "corner", inside ? fixed(dx) : -1, inside ? fixed(dy) : -1);
+}
 
 // Meta+R: raster-rulers keeps the switch (rasterrulersrc); raster-left follows its answer.
 registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => {
@@ -301,8 +321,7 @@ registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => 
 registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backspace",
                  () => callDBus(...LEFT, "toggle"));
 
-// The top left screen corner is handled by the panel icon (org.arndrath.rasterleft) from the
-// pointer position: a KWin screen edge here would show KDE's glow in the corner.
+// The top left screen corner: see cornerReport() in section 5 (no KWin screen edge, no glow).
 
 // ---- 7. layers: stacking order for the left bar ---------------------------------------------
 //
