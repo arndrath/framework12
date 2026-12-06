@@ -1,4 +1,6 @@
-// Raster rulers (Block 2): the top ruler in the black frame of the Raster desktop.
+// Raster rulers (Block 2): the top ruler of the Raster desktop. It lies on the desk
+// (design system, principle 10): desk ground #e0e0de, ticks deskdot #c8c8c6 like the wallpaper
+// dots, numbers and pointer mark muted #666666.
 //
 // Right under the top bar, 14 px thick. Zero is the screen edge. The left ruler and the corner
 // top left are drawn by the left bar raster-left (theme/raster/left), in the same surface as
@@ -13,7 +15,7 @@
 //
 // The ruler is two layer-shell surfaces:
 //
-//   reserve  bottom layer, exclusive zone 14 px, plain black. It takes the place: KWin arranges
+//   reserve  bottom layer, exclusive zone 14 px, plain desk. It takes the place: KWin arranges
 //            the top layer first (top bar, the kitty side, raster-left with the left ruler) and
 //            the bottom layer after it, so the reserve sits below the top bar, right of the left
 //            ruler and ends at the right side when it is open. Windows end flush with it
@@ -59,10 +61,11 @@ constexpr const char *SERVICE = "org.raster.Rulers";
 constexpr const char *PATH = "/rulers";
 constexpr double FIXED = 256.0;                     // D-Bus positions are in 1/256 px
 
-const QColor FRAME(0x00, 0x00, 0x00);               // frame
-const QColor TOPLINE(0x26, 0x26, 0x26);             // ticks
-const QColor TOPQUIET(0x5a, 0x5a, 0x5a);            // numbers
-const QColor TOPINK(0xf2, 0xf2, 0xf2);              // pointer mark
+// The rulers lie on the desk (design system, principle 10): desk ground, ticks like the grid dots.
+const QColor RULER_BG(0xe0, 0xe0, 0xde);            // desk
+const QColor RULER_TICK(0xc8, 0xc8, 0xc6);          // deskdot, like the wallpaper dots
+const QColor RULER_NUM(0x66, 0x66, 0x66);           // muted
+const QColor RULER_MARK(0x66, 0x66, 0x66);          // muted pointer mark, not black
 
 bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_RULERS_DEBUG"); return d; }
 
@@ -72,7 +75,7 @@ using LS = LayerShellQt::Window;
 
 } // namespace
 
-// The reserve: a black strip in the bottom layer that holds the exclusive zone.
+// The reserve: a desk-coloured strip in the bottom layer that holds the exclusive zone.
 class Reserve : public QRasterWindow
 {
 public:
@@ -99,7 +102,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        QPainter(this).fillRect(QRect(QPoint(), size()), FRAME);
+        QPainter(this).fillRect(QRect(QPoint(), size()), RULER_BG);
     }
 };
 
@@ -173,9 +176,9 @@ protected:
         if (m_markDevice == INT_MIN) return;
         if (m_edge == Top) {
             if (m_markDevice >= device(cornerEnd()) && m_markDevice < dev.width())   // not in the corner
-                p.fillRect(m_markDevice, 0, 1, dev.height(), TOPINK);
+                p.fillRect(m_markDevice, 0, 1, dev.height(), RULER_MARK);
         } else if (m_markDevice >= 0 && m_markDevice < dev.height()) {
-            p.fillRect(0, m_markDevice, dev.width(), 1, TOPINK);
+            p.fillRect(0, m_markDevice, dev.width(), 1, RULER_MARK);
         }
     }
 
@@ -195,7 +198,7 @@ private:
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(FRAME);
+        m_cache.fill(RULER_BG);
         m_cacheDpr = dpr;
         m_cacheStart = start();
         m_cacheCorner = cornerEnd();
@@ -205,7 +208,7 @@ private:
         font.setPixelSize(qRound(7.0 * 96 / 72 * dpr));     // 7 pt
         font.setHintingPreference(QFont::PreferNoHinting);
         p.setFont(font);
-        p.setPen(TOPQUIET);
+        p.setPen(RULER_NUM);
         const QFontMetrics fm(font);
 
         const int gap = qRound(2 * dpr);                     // number <-> long tick
@@ -221,8 +224,8 @@ private:
             if (l == 0 || (m_edge == Top && l < corner)) continue;   // corner stays empty
             const int at = l - origin;
             const int len = qRound(tickLength(l) * dpr);           // length in logical px
-            if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, TOPLINE);
-            else p.fillRect(dev.width() - len, at, len, 1, TOPLINE);
+            if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, RULER_TICK);
+            else p.fillRect(dev.width() - len, at, len, 1, RULER_TICK);
 
             if (l % 100) continue;
             const QString text = QString::number(l);
