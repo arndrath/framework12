@@ -1,11 +1,13 @@
 // Raster: KWin script
 //
-// 1. Free windows make room for the right side (kitty panel, --instance-group=raster-right).
-//    When the side opens, every normal window that reaches into the strip moves left until it
-//    ends flush with the side (and gets narrower only if it has to). When the side closes, the
-//    windows go back to where they were. Windows may overlap each other, never a panel.
+// 1. Free windows make room for the sides: the right side (kitty panel,
+//    --instance-group=raster-right) and the left bar (raster-left, theme/raster/left). When a
+//    side opens, every normal window that reaches into its strip moves until it ends flush with
+//    the free paper (and gets narrower only if it has to). When the side closes, the windows go
+//    back to where they were. Windows may overlap each other, never a panel.
 // 4. KRunner always opens in the middle of the screen, right under the top bar, instead of the
 //    middle of the free area.
+// 6. Left bar (Block 4): the shortcut Meta+Backspace toggles it over D-Bus (org.raster.Left).
 // 5. Rulers (Block 2): the rulers are drawn by raster-rulers (theme/raster/rulers), a layer-shell
 //    client that cannot see the pointer or learn where KWin put it. This script tells it where
 //    its reserves are, where the pointer is and whether a full-screen window is up; it keeps
@@ -22,8 +24,8 @@ function log(msg) { if (DEBUG) console.warn("raster: " + msg); }
 const EPS = 1;
 const DOCK_LAYER = 3;            // kitten panel --layer=top ends up in KWin's dock layer
 
-let side = null;                 // the right side window while it is open
-const saved = new Map();         // window -> geometry before it made room
+const sides = { left: null, right: null };   // the side windows while they are open
+const saved = new Map();         // window -> geometry before it made room (sides, rulers)
 const hooked = new Set();        // windows whose signals are connected
 
 function copy(r) { return { x: r.x, y: r.y, width: r.width, height: r.height }; }
@@ -42,8 +44,21 @@ function isRightSide(w) {
         && g.width <= s.width * 0.6;
 }
 
-// The rulers: raster-rulers surfaces. KWin counts layer-shell surfaces as normal windows.
-// Each ruler is a reserve (bottom layer, holds the zone) and a face on top of it (dock layer).
+// raster-left: the left bar with the left ruler at its right edge, in one surface (dock
+// layer). Closed, the surface is the ruler alone, 14 px wide; that one is no side, it only
+// holds the ruler's zone like any panel. With the rulers off, closed = no surface.
+const NARROW = 20;
+function isRasterLeft(w) {
+    return w && !w.deleted && w.resourceClass === "raster-left" && w.layer === DOCK_LAYER && !!w.output;
+}
+function isLeftBar(w) { return isRasterLeft(w) && w.frameGeometry.width > NARROW; }
+let leftSurface = null;          // the raster-left surface that is shown, wide or narrow
+
+function sideOf(w) { return isLeftBar(w) ? "left" : isRightSide(w) ? "right" : null; }
+
+// The rulers: raster-rulers surfaces (the top ruler; the left one is in raster-left). KWin counts
+// layer-shell surfaces as normal windows. The ruler is a reserve (bottom layer, holds the
+// zone) and a face on top of it (dock layer).
 function isRuler(w) {
     return w && !w.deleted && w.resourceClass === "raster-rulers";
 }
@@ -58,71 +73,130 @@ function isKRunner(w) {
 function makesRoom(w) {
     return w && !w.deleted && (w.normalWindow || w.dialog) && w.moveable
         && !w.minimized && !w.fullScreen && w.maximizeMode === 0 && !w.tile
-        && w.layer !== DOCK_LAYER && !isKRunner(w) && !isRuler(w)
+        && w.layer !== DOCK_LAYER && !isKRunner(w) && !isRuler(w) && w.resourceClass !== "raster-left"
         && (!ONLY_CLASS || w.resourceClass === ONLY_CLASS);
 }
 
 // ---- 1. making room -----------------------------------------------------------------------
+//
+// One rule for the sides and the rulers: a free window stays on the free paper, the maximise
+// area of its screen (KWin cuts it by every zone: top bar, dock, rulers, the sides). A window
+// that reaches into a strip on the right moves left (narrower only if it is wider than the
+// paper); one that reaches into a strip on the left or at the top moves right or down. Its
+// geometry from before is kept in `saved`. Whenever the strips change, every window is laid out
+// again from its saved geometry, so it goes back as soon as that fits again.
+//
+// KWin updates the maximise area a few ms after a side or ruler goes away (measured: stale at
+// once and after 0 ms, right after 5 ms), so the layout runs shortly after the change, and once
+// more a bit later in case KWin was slower. The effect "rasterslide" still lets the windows
+// glide with the side.
 
-// Move w left so that it ends at the side's left edge. remember: put it back when the side closes.
-function fit(w, remember) {
-    if (!side || !makesRoom(w) || w.output !== side.output) return;
-    const edge = side.frameGeometry.x;
-    const g = copy(w.frameGeometry);
-    if (g.x + g.width <= edge + EPS) return;                       // not in the strip
-    const area = workspace.clientArea(KWin.MaximizeArea, side.output, workspace.currentDesktop);
-    const left = area.x;
-    let width = g.width;
-    if (width > edge - left && w.resizeable) width = Math.max(edge - left, w.minSize.width);
-    const target = { x: Math.max(left, edge - width), y: g.y, width: width, height: g.height };
-    if (remember && !saved.has(w)) saved.set(w, g);
-    log("fit " + w.caption + " " + fmt(g) + " -> " + fmt(target));
-    w.frameGeometry = target;
+function sameRect(a, b) {
+    return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5
+        && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
 }
 
-function makeRoom() {
+// The free paper of a screen: the maximise area, cut once more by the open sides (in case the
+// area is still from before they opened).
+function freeArea(output) {
+    const a = workspace.clientArea(KWin.MaximizeArea, output, workspace.currentDesktop);
+    let l = a.x, r = a.x + a.width;
+    const L = sides.left, R = sides.right;
+    if (L && L.output === output) l = Math.max(l, L.frameGeometry.x + L.frameGeometry.width);
+    if (R && R.output === output) r = Math.min(r, R.frameGeometry.x);
+    return { x: l, y: a.y, width: r - l, height: a.height, bottom: a.y + a.height };
+}
+
+// Where w with geometry g belongs on the free paper a.
+function constrain(w, g, a) {
+    const t = copy(g);
+    const right = a.x + a.width;
+    if (t.x + t.width > right + EPS) {                               // into a strip on the right
+        if (t.width > a.width && w.resizeable) t.width = Math.max(a.width, w.minSize.width);
+        t.x = Math.max(a.x, right - t.width);
+    }
+    if (t.x < a.x - EPS) {                                           // into a strip on the left
+        t.x = a.x;
+        if (w.resizeable) t.width = Math.max(Math.min(t.width, right - t.x), w.minSize.width);
+    }
+    if (t.y < a.y - EPS) {                                           // into a strip at the top
+        t.y = a.y;
+        if (w.resizeable) t.height = Math.max(Math.min(t.height, a.bottom - t.y), w.minSize.height);
+    }
+    return t;
+}
+
+// Lay out one window. remember: keep its geometry from before, to go back to it later.
+function fit(w, remember) {
+    if (!makesRoom(w) || !w.output) return;
+    const base = saved.get(w) || copy(w.frameGeometry);
+    const t = constrain(w, base, freeArea(w.output));
+    if (sameRect(t, base)) {
+        if (saved.delete(w)) log("back " + w.caption + " -> " + fmt(base));
+    } else if (remember && !saved.has(w)) {
+        saved.set(w, base);
+    }
+    if (sameRect(t, w.frameGeometry)) return;
+    log("fit " + w.caption + " " + fmt(w.frameGeometry) + " -> " + fmt(t));
+    w.frameGeometry = t;
+}
+
+function relayout() {
+    for (const [w] of saved) {
+        // maximised, full screen or tiled when the strips change: their place is no longer ours
+        if (w.deleted || w.maximizeMode !== 0 || w.fullScreen || w.tile) saved.delete(w);
+    }
     for (const w of workspace.stackingOrder) fit(w, true);
 }
 
-function giveBack() {
-    for (const [w, g] of saved) {
-        if (w.deleted || w.maximizeMode !== 0 || w.fullScreen || w.tile) continue;
-        log("back " + w.caption + " -> " + fmt(g));
-        w.frameGeometry = g;
-    }
-    saved.clear();
+// After a strip changed: once KWin has its new maximise area, and once more to be sure.
+const soon = new QTimer(), later = new QTimer();
+soon.singleShot = later.singleShot = true;
+soon.interval = 20;
+later.interval = 150;
+soon.timeout.connect(relayout);
+later.timeout.connect(relayout);
+function stripsChanged() {
+    soon.start();
+    later.start();
 }
 
-function sideOpened(w) {
-    side = w;
-    log("side open " + fmt(w.frameGeometry));
+function sideOpened(which, w) {
+    sides[which] = w;
+    log(which + " side open " + fmt(w.frameGeometry));
     keepSideOnTop();
-    makeRoom();
+    reportRulers();
+    relayout();                  // the area is up to date when a side opens; move with the slide
+    stripsChanged();
 }
 
-// The top ruler runs on under the side (raster-rulers draws it to the screen edge), and both
-// live in the dock layer, where the last mapped surface is on top. A ruler face that shows up
-// again while the side is open (after full screen, Meta+R) would cover the side's top edge.
+// The top ruler runs on under the sides (raster-rulers draws it to the screen edge), and they
+// all live in the dock layer, where the last mapped surface is on top. A ruler face that shows
+// up again while a side is open (after full screen, Meta+R) would cover the side's top edge.
 function keepSideOnTop() {
-    if (side) workspace.raiseWindow(side);
+    for (const w of [leftSurface, sides.right]) if (w && !w.deleted) workspace.raiseWindow(w);
 }
 
-// A kitty surface in the dock layer may get its final place only after it shows up, and it
-// changes size when the screen rotates: check again on every change.
+// A side may get its final place only after it shows up, and it changes size when the screen
+// rotates: check again on every change.
 function watchSide(w) {
     const check = () => {
-        if (isRightSide(w)) { if (side !== w) sideOpened(w); else makeRoom(); }
-        else if (side === w) sideClosed(w);
+        const which = sideOf(w);
+        if (which) { if (sides[which] !== w) sideOpened(which, w); else { reportRulers(); stripsChanged(); } }
+        else sideClosed(w);
     };
     w.frameGeometryChanged.connect(check);
     check();
 }
 
 function sideClosed(w) {
-    if (side !== w) return;
-    side = null;
-    log("side closed");
-    giveBack();
+    for (const which of ["left", "right"]) {
+        if (sides[which] !== w) continue;
+        sides[which] = null;
+        log(which + " side closed");
+        reportRulers();
+        stripsChanged();
+    }
 }
 
 // ---- 4. KRunner ---------------------------------------------------------------------------
@@ -143,73 +217,64 @@ function centreKRunner(w) {
 // ---- 5. rulers ----------------------------------------------------------------------------
 
 const RULERS = ["org.raster.Rulers", "/rulers", "org.raster.Rulers"];
+const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
 const RULER_SCREEN = "eDP-1";
 const rulers = new Set();         // ruler reserves while they are shown
-const rulerSaved = new Map();     // window -> geometry before it made room for a ruler
 
 // callDBus sends whole JS numbers as int32 and others as double. Positions therefore go as
 // integers in 1/256 px, so raster-rulers always gets the same signature.
 function fixed(v) { return Math.round(v * 256) | 0; }
 function tellRulers(method, ...args) { callDBus(...RULERS, method, ...args.map(fixed)); }
 
-// Move w out of the ruler strips: below the top ruler, right of the left one. It gets smaller
-// only if it does not fit into the free area otherwise.
-function clearRulers(w, remember) {
-    if (!rulers.size || !makesRoom(w)) return;
-    const g = copy(w.frameGeometry);
-    const t = copy(g);
+// Tell raster-rulers where its reserve is, and where raster-left ends (its corner ends there).
+// The reserve starts right of raster-left; the top ruler is still drawn from raster-left's left
+// edge, under it (like it runs on under the right side), so it does not open a gap while the
+// bar slides. raster-left learns where KWin put it: its ruler counts from the screen top.
+function reportRulers() {
+    const L = leftSurface;
     for (const r of rulers) {
-        if (r.output !== w.output) continue;
-        const rg = r.frameGeometry;
-        const overlaps = t.x < rg.x + rg.width - EPS && t.x + t.width > rg.x + EPS
-                      && t.y < rg.y + rg.height - EPS && t.y + t.height > rg.y + EPS;
-        if (!overlaps) continue;
-        if (rg.width > rg.height) t.y = rg.y + rg.height; else t.x = rg.x + rg.width;
+        const g = copy(r.frameGeometry);
+        if (g.width > g.height && L && L.output === r.output && L.frameGeometry.x < g.x) {
+            g.width += g.x - L.frameGeometry.x;
+            g.x = L.frameGeometry.x;
+        }
+        tellRulers("geometry", g.x, g.y, g.width, g.height);
     }
-    if (t.x === g.x && t.y === g.y) return;
-    const area = workspace.clientArea(KWin.MaximizeArea, w.output, workspace.currentDesktop);
-    if (w.resizeable) {
-        t.width = Math.max(Math.min(t.width, area.x + area.width - t.x), w.minSize.width);
-        t.height = Math.max(Math.min(t.height, area.y + area.height - t.y), w.minSize.height);
+    if (L) {
+        const g = L.frameGeometry;
+        tellRulers("geometry", g.x + g.width - 14, g.y, 14, g.height);
+        callDBus(...LEFT, "surfaceGeometry", fixed(g.x), fixed(g.y), fixed(g.width), fixed(g.height));
     }
-    if (remember && !rulerSaved.has(w)) rulerSaved.set(w, g);
-    log("rulers " + w.caption + " " + fmt(g) + " -> " + fmt(t));
-    w.frameGeometry = t;
 }
 
+let lastFullScreen = null;            // last full-screen state sent (see reportFullScreen)
+
 function rulerShown(r) {
-    const report = () => {
-        const g = r.frameGeometry;
-        tellRulers("geometry", g.x, g.y, g.width, g.height);
-        for (const w of workspace.stackingOrder) clearRulers(w, true);
-    };
     rulers.add(r);
-    r.frameGeometryChanged.connect(report);    // side opens/closes, screen rotates
-    report();
+    r.frameGeometryChanged.connect(() => { reportRulers(); stripsChanged(); });  // sides, rotation
+    reportRulers();
+    stripsChanged();
     lastFullScreen = null;
     reportFullScreen();
 }
 
 // Full screen: the faces of the rulers hide while a full-screen window is up on their screen.
-let lastFullScreen = null;
-function reportFullScreen() {
-    const on = workspace.windowList().some(w => !w.deleted && w.fullScreen && !w.minimized
+function fullScreenUp() {
+    return workspace.windowList().some(w => !w.deleted && w.fullScreen && !w.minimized
         && w.output && w.output.name === RULER_SCREEN && (w.onAllDesktops || w.desktops.includes(workspace.currentDesktop)));
+}
+function reportFullScreen() {
+    const on = fullScreenUp();
     if (on === lastFullScreen) return;
     lastFullScreen = on;
     log("full screen " + on);
     tellRulers("fullScreen", on ? 1 : 0);
+    if (leftSurface) callDBus(...LEFT, "fullScreen", on ? 1 : 0);
 }
 workspace.currentDesktopChanged.connect(reportFullScreen);
 
 function rulerHidden(r) {
-    if (!rulers.delete(r) || rulers.size) return;
-    for (const [w, g] of rulerSaved) {
-        if (w.deleted || w.maximizeMode !== 0 || w.fullScreen || w.tile) continue;
-        log("rulers back " + w.caption + " -> " + fmt(g));
-        w.frameGeometry = g;
-    }
-    rulerSaved.clear();
+    if (rulers.delete(r)) stripsChanged();
 }
 
 // Every pointer move goes on (about 0.02 ms each). raster-rulers drops moves that stay on the
@@ -220,9 +285,41 @@ workspace.cursorPosChanged.connect(() => {
     if (lastCursor && lastCursor.x === p.x && lastCursor.y === p.y) return;
     lastCursor = { x: p.x, y: p.y };
     tellRulers("cursor", p.x, p.y);
+    if (leftSurface) callDBus(...LEFT, "cursor", fixed(p.x), fixed(p.y));
+    cornerReport(p);
 });
 
-registerShortcut("RasterRulersToggle", "Raster: Lineale ein/aus", "Meta+R", () => tellRulers("toggle"));
+// The top left corner of eDP-1: within CORNER_REACH px of it the pointer goes to raster-left
+// (corner(x, y), offsets from the corner in 1/256 px), which fills the panel icon and toggles
+// the bar in the corner. Leaving the reach sends corner(-1, -1) once. Nothing while a window is
+// dragged or resized or a full-screen window is up (also -1). No KWin screen edge: no glow.
+const CORNER_REACH = 120;
+let cornerSent = false;
+function cornerReport(p) {
+    const out = workspace.screens.find(o => o.name === RULER_SCREEN);
+    if (!out) return;
+    const dx = p.x - out.geometry.x, dy = p.y - out.geometry.y;
+    let inside = dx >= 0 && dy >= 0 && Math.hypot(dx, dy) <= CORNER_REACH;
+    if (inside && (fullScreenUp() || workspace.windowList().some(w => !w.deleted && (w.move || w.resize))))
+        inside = false;
+    if (!inside && !cornerSent) return;
+    cornerSent = inside;
+    callDBus(...LEFT, "corner", inside ? fixed(dx) : -1, inside ? fixed(dy) : -1);
+}
+
+// Meta+R: raster-rulers keeps the switch (rasterrulersrc); raster-left follows its answer.
+registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => {
+    tellRulers("toggle");
+    callDBus(...RULERS, "enabled", on => callDBus(...LEFT, "setRulers", !!on));
+});
+
+// ---- 6. left bar --------------------------------------------------------------------------
+
+// raster-left starts on demand (D-Bus activation) if it is not running yet.
+registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backspace",
+                 () => callDBus(...LEFT, "toggle"));
+
+// The top left screen corner: see cornerReport() in section 5 (no KWin screen edge, no glow).
 
 // ---- wiring -------------------------------------------------------------------------------
 
@@ -236,6 +333,14 @@ function hook(w) {
         centreKRunner(w);
         return;
     }
+    if (isRasterLeft(w)) {
+        leftSurface = w;
+        w.frameGeometryChanged.connect(() => { if (leftSurface === w) reportRulers(); });
+        lastFullScreen = null;
+        reportFullScreen();
+        if (isLeftBar(w)) watchSide(w); else { reportRulers(); keepSideOnTop(); }
+        return;
+    }
     if (w.resourceClass === "kitty" && w.layer === DOCK_LAYER) { watchSide(w); return; }
     if (isRuler(w)) { if (isRulerReserve(w)) rulerShown(w); else keepSideOnTop(); return; }
 
@@ -246,22 +351,18 @@ function hook(w) {
 
     // Dragged or resized by hand: that is the new place to keep. If it ends up in a strip
     // (side or rulers), it moves out again (panels are never covered).
-    w.interactiveMoveResizeFinished.connect(() => {
-        saved.delete(w); rulerSaved.delete(w);
-        fit(w, false); clearRulers(w, false);
-    });
+    w.interactiveMoveResizeFinished.connect(() => { saved.delete(w); fit(w, false); });
     // A window that comes back from maximised or minimised can land in a strip.
-    w.maximizedChanged.connect(() => { fit(w, false); clearRulers(w, false); });
-    w.minimizedChanged.connect(() => { fit(w, true); clearRulers(w, true); });
+    w.maximizedChanged.connect(() => fit(w, false));
+    w.minimizedChanged.connect(() => fit(w, true));
     fit(w, false);
-    clearRulers(w, false);
 }
 
 workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
+    if (leftSurface === w) leftSurface = null;
     saved.delete(w);
-    rulerSaved.delete(w);
     sideClosed(w);
     rulerHidden(w);
     if (w.fullScreen) reportFullScreen();

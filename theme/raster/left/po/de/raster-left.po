@@ -1,0 +1,33 @@
+# German translation of raster-left (the Raster left sidebar).
+msgid ""
+msgstr ""
+"Project-Id-Version: raster-left\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Files"
+msgstr "Dateien"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Mail"
+msgstr "Mail"
+
+msgid "Passwords"
+msgstr "Passwörter"
+
+msgid "Windows"
+msgstr "Fenster"
+
+msgid "switch"
+msgstr "wechseln"
+
+msgid "start"
+msgstr "starten"
+
+msgid "Meta+Backspace · 3 fingers →"
+msgstr "Meta+Backspace · 3 Finger →"

@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            { "Name": "Arnd Rath" }
+        ],
+        "Description": "Panel icon and account name; opens and closes the Raster left bar",
+        "Icon": "view-list-details",
+        "Id": "org.arndrath.rasterleft",
+        "License": "GPL-2.0-or-later",
+        "Name": "Raster Left",
+        "Version": "0.2"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

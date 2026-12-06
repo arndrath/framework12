@@ -3,7 +3,7 @@
     "KPlugin": {
         "Id": "rasterslide",
         "Name": "Raster Slide",
-        "Description": "The right side slides in and out; windows that make room for it glide along",
+        "Description": "The right side and the left bar slide in and out; windows that make room for them glide along",
         "Authors": [ { "Name": "arndrath" } ],
         "Category": "Appearance",
         "Version": "0.1",
