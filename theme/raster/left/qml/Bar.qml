@@ -12,14 +12,22 @@ Rectangle {
     color: "#000000"
 
     // Raster tokens
-    readonly property color ink: "#f2f2f2"       // text in the frame
-    readonly property color quiet: "#8a8a8a"
+    readonly property color ink: "#f2f2f2"       // text in the frame (topink)
+    readonly property color quiet: "#8a8a8a"     // topmuted
     readonly property color quieter: "#5a5a5a"
     readonly property color line: "#262626"
     readonly property int pad: 16
     readonly property int rowHeight: 28
     readonly property string entryFont: "Glass TTY VT220"   // pixel font, sharp at 16 logical px (20 device px)
     readonly property string labelFont: "IBM Plex Mono"
+    readonly property int iconSize: 16
+
+    // Reduced motion: Kirigami's durations follow the global animation speed (0 at "Instant").
+    readonly property int slideDuration: Kirigami.Units.longDuration
+    readonly property bool animate: slideDuration > 1
+
+    // The window entry that is active now (a delegate in the list), or null.
+    property Item activeTask: null
 
     // Fine line on the right edge, towards the paper.
     Rectangle {
@@ -48,17 +56,20 @@ Rectangle {
     }
 
     component Label: Text {
-        color: root.quieter
+        color: root.quiet
         font.family: root.labelFont
         font.pixelSize: 10
         font.letterSpacing: 0.5
         font.capitalization: Font.AllUppercase
     }
 
-    // One entry: a word in Glass TTY, a hint on the right that fades in on hover.
+    // One entry: an optional program icon, a word in Glass TTY, a hint on the right that fades in
+    // on hover. The active line is not part of the entry: it is one line for the whole list that
+    // glides to the active entry (activeLine below).
     component Entry: Item {
         id: entry
         property alias text: word.text
+        property string icon: ""
         property string hint: ""
         property bool active: false
         property bool minimized: false
@@ -67,12 +78,7 @@ Rectangle {
         width: parent ? parent.width : 0
         height: root.rowHeight
 
-        // Marker on the left edge: solid = active, dotted = there but not visible (minimised).
-        Rectangle {
-            visible: entry.active
-            x: 0; width: 2; height: parent.height
-            color: root.ink
-        }
+        // Marker on the left edge: dotted = there but not visible (minimised).
         Column {
             visible: entry.minimized && !entry.active
             x: 0; spacing: 2
@@ -82,9 +88,20 @@ Rectangle {
                 Rectangle { width: 2; height: 2; color: root.quiet }
             }
         }
+        Kirigami.Icon {
+            id: glyph
+            visible: entry.icon !== ""
+            anchors { left: parent.left; leftMargin: root.pad; verticalCenter: parent.verticalCenter }
+            width: visible ? root.iconSize : 0; height: root.iconSize
+            source: entry.icon
+            // YAMIS is monochrome (ColorScheme-Text). Outside Plasma's own theme it would take the
+            // paper scheme's dark text colour, so it is coloured like the word next to it.
+            isMask: true
+            color: word.color
+        }
         Text {
             id: word
-            anchors { left: parent.left; leftMargin: root.pad; right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0; right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
             color: entry.hovered || entry.active ? root.ink : root.quiet
             font.family: root.entryFont
             font.pixelSize: 16
@@ -119,13 +136,13 @@ Rectangle {
             width: flick.width
             spacing: 0
 
-            // 1. Tools
-            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: "Werkzeuge" }
+            // 1. Tools, without a label, like the top entries in Claude's sidebar
             Repeater {
                 model: rasterLeft.tools
                 delegate: Entry {
                     required property var modelData
                     text: modelData.label
+                    icon: modelData.icon || ""
                     hint: tasks.count >= 0 && root.taskOf(modelData.app) >= 0 ? "wechseln" : "starten"
                     onClicked: {
                         const i = root.taskOf(modelData.app)
@@ -137,8 +154,8 @@ Rectangle {
 
             Item { width: 1; height: root.pad }
 
-            // 2. Running programs
-            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: "Programme" }
+            // 2. Open windows
+            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: "Fenster" }
             Repeater {
                 model: tasks
                 delegate: Column {
@@ -147,11 +164,22 @@ Rectangle {
                     required property int index
                     width: column.width
 
+                    // Tell the list which entry is active. Losing it is checked a moment later:
+                    // the new window may report itself after the old one let go, and the line
+                    // must glide from the old entry, not vanish in between.
+                    readonly property bool isActive: model.IsActive === true
+                    onIsActiveChanged: {
+                        if (isActive) root.activeTask = task
+                        else Qt.callLater(() => { if (root.activeTask === task && !task.isActive) root.activeTask = null })
+                    }
+                    Component.onCompleted: if (isActive) root.activeTask = task
+                    Component.onDestruction: if (root.activeTask === task) root.activeTask = null
+
                     Entry {
                         id: row
                         text: task.model.display
                         hint: task.model.AppName || ""
-                        active: task.model.IsActive === true
+                        active: task.isActive
                         minimized: task.model.IsMinimized === true
                         onClicked: button => {
                             const idx = tasks.index(task.index, 0)
@@ -184,6 +212,30 @@ Rectangle {
                     }
                 }
             }
+        }
+
+        // The active line: solid, on the left edge of the active window entry. When another
+        // window becomes active it glides there on the y axis. It appears in place (no glide
+        // from where an earlier one was), and jumps under reduced motion.
+        Rectangle {
+            id: activeLine                               // in the flickable's content, like column (y 0)
+            x: 0; width: 2; height: root.rowHeight
+            color: root.ink
+            visible: root.activeTask !== null
+            readonly property real target: root.activeTask ? root.activeTask.y : -1
+            property bool placed: false                  // false: the next place is taken at once
+            onTargetChanged: {
+                if (target < 0) { placed = false; return }
+                if (placed && root.animate) {
+                    slide.to = target
+                    slide.restart()                      // from where it is now, also mid-way
+                } else {
+                    slide.stop()
+                    y = target
+                    placed = true
+                }
+            }
+            NumberAnimation on y { id: slide; running: false; duration: root.slideDuration; easing.type: Easing.OutCubic }
         }
     }
 

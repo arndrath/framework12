@@ -16,6 +16,7 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QFile>
 #include <QGuiApplication>
 #include <QProcess>
 #include <QQmlContext>
@@ -70,7 +71,9 @@ public:
         for (const QString &t : tools) {
             const int eq = t.indexOf(QLatin1Char('='));
             if (eq <= 0) continue;
-            m_tools.append(QVariantMap{{QStringLiteral("label"), t.left(eq)}, {QStringLiteral("app"), t.mid(eq + 1)}});
+            const QString app = t.mid(eq + 1);
+            m_tools.append(QVariantMap{{QStringLiteral("label"), t.left(eq)}, {QStringLiteral("app"), app},
+                                       {QStringLiteral("icon"), iconOf(app)}});
         }
 
         auto bus = QDBusConnection::sessionBus();
@@ -124,6 +127,23 @@ private Q_SLOTS:
     }
 
 private:
+    // Icon name from the program's desktop file (the icon theme, YAMIS, resolves it in QML).
+    // Falls back to the desktop file id, which is the icon name for most programs.
+    static QString iconOf(const QString &app)
+    {
+        const QString path = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
+        QFile f(path);
+        if (!path.isEmpty() && f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            bool inEntry = false;
+            while (!f.atEnd()) {
+                const QString line = QString::fromUtf8(f.readLine()).trimmed();
+                if (line.startsWith(QLatin1Char('['))) inEntry = line == QLatin1String("[Desktop Entry]");
+                else if (inEntry && line.startsWith(QLatin1String("Icon="))) return line.mid(5);
+            }
+        }
+        return app;
+    }
+
     static QScreen *builtInScreen()
     {
         for (QScreen *s : QGuiApplication::screens())
