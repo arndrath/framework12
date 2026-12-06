@@ -6,15 +6,16 @@ A KWin script and a KWin effect for the Raster desktop (Plasma 6.x, KWin 6.8, Wa
 | --- | --- |
 | `raster/` | KWin script **Raster**: free windows make room for the sides and the rulers, KRunner stays centred, pointer and shortcut for the rulers, shortcut for the left bar, layers and pins, a window dragged onto the bar is minimised |
 | `rasterslide/` | KWin effect **Raster Slide**: the sides slide in and out, windows glide along |
+| `rasterminimize/` | KWin effect **Raster Minimize**: minimised windows slide out over the left screen edge, to the left bar, and come back from there (replaces Squash) |
 | `tools/` | `kwin-run.sh` (load a single script for tests), `cursor-probe.js` (pointer event rate, Block 2) |
-| `install.fish` | install / update / remove both packages for the current user |
+| `install.fish` | install / update / remove the three packages for the current user; switches Squash and Magic Lamp off |
 
 ```fish
-fish install.fish            # install or update, switch both on
+fish install.fish            # install or update, switch all on
 fish install.fish --remove   # switch off and uninstall
 ```
 
-Installs to `~/.local/share/kwin/{scripts,effects}` and sets `rasterEnabled` / `rasterslideEnabled` in `kwinrc`. No sudo. Both also show up in *System Settings → Window Management* (script: *KWin Scripts*, effect: *Desktop Effects*).
+Installs to `~/.local/share/kwin/{scripts,effects}` and sets `rasterEnabled` / `rasterslideEnabled` / `rasterminimizeEnabled` in `kwinrc` (and `squashEnabled` / `magiclampEnabled` to false: one minimise animation). No sudo. All three also show up in *System Settings → Window Management* (script: *KWin Scripts*, effects: *Desktop Effects*).
 
 ## What it does
 
@@ -84,6 +85,8 @@ For tablet mode the script tells `raster-left` whether the right side is open (`
 KWin measures its quick tile zones from the maximise area, which starts right of the bar, so the whole bar counted as the left screen edge: KWin showed its tile outline (left half) and tiled the window on release, also on Escape. While the pointer is over the bar the script switches `options.electricBorderTiling` and `electricBorderMaximize` off (in memory, not in `kwinrc`) and back when it leaves or the drag ends. If the script is unloaded in the middle of such a drag, they stay off until KWin reads its configuration again (next login or *System Settings → Apply*).
 
 Tested with KWin's keyboard move (*Move window*, arrow keys move window and pointer, Enter drops, Escape cancels; a virtual keyboard over `/dev/uinput`): free, maximised and quick-tiled windows dropped on the bar are minimised and come back as they were; dropped outside the bar they just move; Escape over the bar changes nothing; no tile outline over the bar. Not tested: a real mouse drag (the same KWin move, started by the title bar).
+
+**Minimise to the left** (effect `rasterminimize`). The minimise button is an arrow to the left (`../decoration/`): minimised windows live in the left bar. A minimised window shrinks to 60 % about its centre, slides until its right edge is on the left edge of its screen and fades out (InCubic, 260 ms through `animationTime()`); unminimised, it comes back the same way (OutCubic). Turned round half-way, the running animation goes back from where it is. The bar sits in the dock layer, so while it is open the window slides in under it. Same `X-KWin-Exclusive-Category` (`minimize`) as Squash and Magic Lamp, so System Settings offers them as either-or. Tested with a 10× slower animation speed: KWrite minimised and unminimised by a script.
 
 ## Testing
 

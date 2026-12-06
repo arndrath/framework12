@@ -13,7 +13,8 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
 | `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
 | `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
-| `kwin/` | KWin script + effect: windows make room for the right side and the left bar, which slide in and out (see `kwin/README.md`) |
+| `kwin/` | KWin script + effects: windows make room for the right side and the left bar, which slide in and out; minimised windows slide out to the left (see `kwin/README.md`) |
+| `decoration/` | Window decoration (Aurorae): paper title bar, minimise = arrow to the left, maximise / restore = corners out / in (see `decoration/README.md`) |
 | `rulers/` | Rulers on the desk (desk ground, ticks like the grid dots), top and left, with a pointer mark (see `rulers/README.md`) |
 | `left/` | Left bar: tools, running programs, live previews; panel icon, Meta+Backspace, 3 fingers right (see `left/README.md`) |
 | `frame/` | `RasterFrame.qml`: dot grid on black, gear as vault door with dial, twinkle, snow – shared by lock screen and login |

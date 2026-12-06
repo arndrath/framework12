@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Id": "rasterminimize",
+        "Name": "Raster Minimize",
+        "Description": "Minimised windows slide out to the left, to the left bar, and come back from there",
+        "Authors": [ { "Name": "arndrath" } ],
+        "Category": "Appearance",
+        "Version": "0.1",
+        "EnabledByDefault": false
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "minimize",
+    "X-Plasma-API": "javascript"
+}
