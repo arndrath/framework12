@@ -5,7 +5,7 @@
 
 Paper title bar (#f4f4f2) like the Breeze one it replaces, a soft shadow, and the buttons
 Raster needs: minimise is an arrow to the left (the window goes to the left bar), maximise /
-restore are four corners pointing out / in, close is an X. Under the pointer a button gets a grey circle; the X turns red.
+restore are four corners pointing out / in, close is an X. Under the pointer a button gets a grey circle, close a red one with a paper X.
 All sizes are logical px; the SVGs are vectors, so 125 % stays sharp.
 """
 import json
@@ -20,6 +20,7 @@ INK_INACTIVE = "#8a8a8a" # inactive (138,138,138)
 HOVER = "#e0e0de"        # desk grey of the wallpaper
 PRESSED = "#c8c8c6"      # grid dots
 RED = "#d71921"          # the one signal colour
+RED_PRESSED = "#a8141a"
 
 # shadow padding around the frame: left, top, right, bottom (more below: light from above)
 PAD = dict(left=18, top=12, right=18, bottom=24)
@@ -161,14 +162,17 @@ GLYPHS = {
 
 def button_svg(kind):
     # state -> (background, glyph colour)
-    hover_ink = RED if kind == "close" else INK
+    # close: red circle with a paper X under the pointer
+    close = kind == "close"
+    hover_bg, pressed_bg = (RED, RED_PRESSED) if close else (HOVER, PRESSED)
+    hover_ink = PAPER if close else INK
     states = {
         "active": (None, INK),
-        "hover": (HOVER, hover_ink),
-        "pressed": (PRESSED, hover_ink),
+        "hover": (hover_bg, hover_ink),
+        "pressed": (pressed_bg, hover_ink),
         "inactive": (None, INK_INACTIVE),
-        "hover-inactive": (HOVER, hover_ink),
-        "pressed-inactive": (PRESSED, hover_ink),
+        "hover-inactive": (hover_bg, hover_ink),
+        "pressed-inactive": (pressed_bg, hover_ink),
         "deactivated": (None, PRESSED),
         "deactivated-inactive": (None, PRESSED),
     }
