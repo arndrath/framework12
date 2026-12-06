@@ -66,12 +66,27 @@ function isRightSide(w) {
 
 const NARROW = 20;                 // raster-left this narrow (or less) is the ruler alone
 
-// raster-left's own surfaces start at the screen's left edge; its preview column (right of the
-// bar) is not one of them: it appears in place, without a slide.
-function isRasterLeft(w) {
-    return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left" && !!w.screen
-        && Math.abs(w.x - w.screen.geometry.x) < 1;
+// raster-left's surfaces, each assigned on purpose. Their layer-shell namespace gives them their
+// window type (KWin shows scripts and effects only the type, not the namespace):
+//   dock      the left bar or the left ruler alone: slides (wide: bar + ruler, narrow: ruler)
+//   dock      the tablet bar: anchored at the top over the full width of the screen, where the
+//             left surface never is (layer-shell sizes are fixed before the first frame):
+//             grabbed at once, no animation, a hard cut (it lies exactly on the panel)
+//   utility   the preview column: grabbed at once, appears in place
+// None of them is a normal window, so Scale and Fade never take them, whatever order the effects
+// run in. Before, the bar was a normal window and Scale zoomed it in whenever it heard of the
+// window before this effect could grab it (Scale does not grab, it only looks whether another
+// effect did). The tablet bar must be a dock: KWin's "show desktop" hides utilities.
+function isRasterLeftAny(w) {
+    return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left";
 }
+function isTabletBar(w) {
+    if (!isRasterLeftAny(w) || !w.dock || !w.screen) return false;
+    const s = w.screen.geometry;
+    return Math.abs(w.y - s.y) < 1 && Math.abs(w.width - s.width) < 1;
+}
+function isRasterLeft(w) { return isRasterLeftAny(w) && w.dock && !!w.screen && !isTabletBar(w); }
+function isRasterLeftCut(w) { return isRasterLeftAny(w) && (!w.dock || isTabletBar(w)); }
 function isLeftBar(w) { return isRasterLeft(w) && w.width > NARROW; }
 function isLeftRuler(w) { return isRasterLeft(w) && w.width <= NARROW; }
 
@@ -277,6 +292,7 @@ function narrowClosed(w) {
 
 effects.windowAdded.connect(w => {
     watch(w);
+    if (isRasterLeftCut(w)) { effect.grab(w, Effect.WindowAddedGrabRole); return; }
     if (isLeftRuler(w)) { narrowAdded(w); return; }
     const which = sideOf(w);
     if (which) sideToggled(w, true, which);
@@ -284,6 +300,7 @@ effects.windowAdded.connect(w => {
 effects.windowClosed.connect(w => {
     glides.delete(w);
     rulerStart.delete(w);
+    if (isRasterLeftCut(w)) { effect.grab(w, Effect.WindowClosedGrabRole); return; }
     if (isLeftRuler(w)) { narrowClosed(w); return; }
     if (isLeftBar(w)) wideGone = Date.now();
     const which = sideOf(w);

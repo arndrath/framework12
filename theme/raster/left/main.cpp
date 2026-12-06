@@ -760,7 +760,9 @@ private:
             ls->setScreen(s);
             ls->setLayer(LS::LayerOverlay);                  // over the Plasma panel
             ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
-            ls->setScope(QStringLiteral("raster-tablet-bar"));
+            // KWin type dock, like the panel it covers: no effect animates it, and KWin's "show
+            // desktop" (the Desktop tab) leaves docks in place (a utility would go with it)
+            ls->setScope(QStringLiteral("dock"));
             ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft | LS::AnchorRight));
             ls->setExclusiveZone(-1);                        // at the very top; the panel holds the zone
             m_tabletBar->setResizeMode(QQuickView::SizeRootObjectToView);
@@ -787,7 +789,10 @@ private:
         ls->setScreen(s);
         ls->setLayer(LS::LayerTop);                      // KWin's dock layer, like the kitty side
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);   // clicks must not take focus from the windows it lists
-        ls->setScope(QStringLiteral("raster-left"));
+        // The namespace sets KWin's window type: "dock", like Plasma's panel. No effect but
+        // rasterslide animates docks (Scale and Fade take normal windows and dialogs; they only
+        // look whether another effect grabbed the window first, so the order would decide).
+        ls->setScope(QStringLiteral("dock"));
         ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorBottom));
         m_view->setResizeMode(QQuickView::SizeRootObjectToView);
         KLocalization::setupLocalizedContext(m_view->engine());   // i18n() in QML
@@ -811,7 +816,7 @@ private:
         ls->setScreen(s);
         ls->setLayer(LS::LayerOverlay);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
-        ls->setScope(QStringLiteral("raster-left-preview"));
+        ls->setScope(QStringLiteral("utility"));        // KWin type utility: no effect animates it
         ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop));
         ls->setExclusiveZone(-1);
         m_preview->setResizeMode(QQuickView::SizeRootObjectToView);
