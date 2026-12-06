@@ -236,7 +236,7 @@ public:
         if (!s) return;
         ensurePreview(s);
         // height of the column: the same sizes as Preview.qml computes them
-        const int pad = 8, inner = PREVIEW_WIDTH - 2 * pad;
+        const int pad = 0, inner = PREVIEW_WIDTH - 2 * pad;  // only the pictures, no margin
         int h = pad;
         for (const QVariant &v : items) {
             const QVariantMap m = v.toMap();
@@ -496,7 +496,7 @@ private:
         if (m_preview && m_preview->screen() == s) return;
         m_preview = std::make_unique<QQuickView>();
         m_preview->setScreen(s);
-        m_preview->setColor(QColor(0xf4, 0xf4, 0xf2));    // paper
+        m_preview->setColor(Qt::black);
         m_preview->setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput);
         LS *ls = LS::get(m_preview.get());
         ls->setScreen(s);

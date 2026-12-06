@@ -32,7 +32,8 @@ Rectangle {
     // Heights and gaps are multiples of 16 logical px.
     readonly property int unit: 16
     readonly property int rowHeight: 2 * unit
-    readonly property int subHeight: 2 * unit
+    readonly property int subHeight: 24          // a program's windows: tighter, they belong to it
+    readonly property int groupGap: 8            // between program groups; none inside one
     readonly property int entrySize: 16
     readonly property int labelSize: 10
     readonly property string entryFont: "Glass TTY VT220"
@@ -236,21 +237,16 @@ Rectangle {
             anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
             width: entry.plus || entry.pinnable ? root.unit : 0
             height: root.unit
-            // "+": as large as the program icons (16 px = 20 device px at 125 %), strokes of one
-            // device px like the icon top left; both arms cross on the middle pixel, so it is
-            // symmetric. topmuted, topink on the + itself.
-            Item {
-                id: plusGlyph
+            // "+": the character from Glass TTY, in the entries' size and colour: topmuted,
+            // topink on the + itself.
+            Text {
                 visible: entry.plus
                 anchors.centerIn: parent
-                width: root.iconSize; height: root.iconSize
+                text: "+"
                 opacity: entry.rowHovered ? 1 : 0
-                readonly property real px: 1 / root.dpr
-                readonly property int n: Math.round(root.iconSize * root.dpr) - 1   // odd length, from device px 0
-                readonly property int mid: (n - 1) / 2
-                readonly property color ink: plusMouse.containsMouse ? entry.inkHere : entry.quietHere
-                Rectangle { x: 0; width: plusGlyph.n * plusGlyph.px; y: plusGlyph.mid * plusGlyph.px; height: plusGlyph.px; color: plusGlyph.ink; antialiasing: false }
-                Rectangle { y: 0; height: plusGlyph.n * plusGlyph.px; x: plusGlyph.mid * plusGlyph.px; width: plusGlyph.px; color: plusGlyph.ink; antialiasing: false }
+                color: plusMouse.containsMouse ? entry.inkHere : entry.quietHere
+                font.family: root.entryFont
+                font.pixelSize: root.entrySize
             }
             // Pin. Not pinned: only while the row is hovered, topquiet; on the pin itself topink.
             // Pinned: filled, topink, always there. After a click the new state shows at once and
@@ -388,6 +384,7 @@ Rectangle {
               Column {
                 id: toolColumn
                 width: parent.width
+                spacing: root.groupGap
 
                 Repeater {
                     id: toolRepeater
@@ -415,6 +412,17 @@ Rectangle {
                                     if (tool.own.length) root.activate(tool.own[0])   // the one in front
                                     else rasterLeft.launch(tool.modelData.app)
                                 }
+                            }
+                            // Its windows belong to it: a fine line under the middle of its icon,
+                            // down to the end of the last window row (1 device px, topline).
+                            Rectangle {
+                                visible: tool.own.length > 0
+                                x: Math.floor((root.pad + root.iconSize / 2) * root.dpr) / root.dpr
+                                y: Math.ceil((head.height + root.iconSize) / 2 * root.dpr) / root.dpr
+                                width: 1 / root.dpr
+                                height: head.height - y + tool.own.length * root.subHeight
+                                color: root.line
+                                antialiasing: false
                             }
                             // drag: reorder within the top, or out of the bar to remove
                             Connections {
