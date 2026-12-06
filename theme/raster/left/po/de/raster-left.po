@@ -81,3 +81,6 @@ msgstr "Zeichnen"
 
 msgid "Present"
 msgstr "Präsentieren"
+
+msgid "Desktop"
+msgstr "Desktop"
