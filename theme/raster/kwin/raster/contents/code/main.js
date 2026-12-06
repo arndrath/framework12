@@ -166,6 +166,7 @@ function stripsChanged() {
 
 function sideOpened(which, w) {
     sides[which] = w;
+    if (which === "right") callDBus(...LEFT, "setRightSide", true);   // for tablet mode
     log(which + " side open " + fmt(w.frameGeometry));
     keepSideOnTop();
     reportRulers();
@@ -196,6 +197,7 @@ function sideClosed(w) {
     for (const which of ["left", "right"]) {
         if (sides[which] !== w) continue;
         sides[which] = null;
+        if (which === "right") callDBus(...LEFT, "setRightSide", false);
         log(which + " side closed");
         reportRulers();
         stripsChanged();
@@ -475,6 +477,7 @@ registerShortcut("RasterApplyWindowOrder", "Raster (internal): apply window orde
     lastStack = "";
     callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
     reportRulers();                              // also where raster-left is (surfaceGeometry)
+    callDBus(...LEFT, "setRightSide", !!sides.right);
     callDBus(...LEFT, "stackRequest", applyRequest);
     stackChanged();
 });

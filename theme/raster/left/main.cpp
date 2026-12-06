@@ -14,6 +14,14 @@
 // closed = no surface. The KWin effect "rasterslide" tells the two apart by width. Live
 // previews float right of it in a second surface (qml/Preview.qml), only while one is hovered.
 //
+// Tablet mode (KWin's TabletModeManager, the one source; raster-left is the one place that
+// switches): the bar and the left ruler go, the right side (kitty) is closed if it was open and
+// opened again afterwards, and a tablet bar (qml/TabletBar.qml) covers the Plasma panel, as high
+// as the panel: tabs as words (Desktop, Notes = Xournal++, Draw = Krita, Present =
+// ~/Nextcloud/Präsentationen), battery and clock on the right. It is its own surface in the
+// overlay layer, exactly over the panel, no zone of its own. The panel itself is not touched:
+// folded back, the surface goes and it is as it was.
+//
 // D-Bus org.raster.Left at /left:
 //   toggle(), setOpen(bool), property open (bool, with PropertiesChanged for the panel icon)
 //   from the KWin script (positions in 1/256 px):
@@ -33,6 +41,9 @@
 //                          constraints, windows it set to keep above (ids, space separated)
 //     pinState() -> s      JSON {pins, held, above}: the script fetches it when it is loaded,
 //                          to take over from the script before (a reload leaves keep above on)
+//     setRightSide(b)      the right side (kitty) is open or not, for tablet mode
+//     tabletTest(b)        tests: act as if tablet mode switched
+//     tabletTap(s)         tests: tap a tab of the tablet bar
 //     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
 //                          bar shows where it goes; released there, the script minimises it
 //   from the panel icon (plasmoid, inside plasmashell):
@@ -55,6 +66,7 @@
 
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QDBusReply>
 #include <QDBusServiceWatcher>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -152,6 +164,10 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
+    Q_PROPERTY(bool tablet READ tablet NOTIFY rulersChanged)                      // KWin's tablet mode
+    Q_PROPERTY(int tabletBarHeight READ tabletBarHeight NOTIFY rulersChanged)     // = the panel's
+    Q_PROPERTY(int battery READ battery NOTIFY batteryChanged)                    // percent, -1: none
+    Q_PROPERTY(bool charging READ charging NOTIFY batteryChanged)
     Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)    // *.part in the download folder
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
@@ -184,6 +200,12 @@ public:
         bus.connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
                     QStringLiteral("tabletModeChanged"), this, SLOT(tabletModeChanged(bool)));
 
+        // battery for the tablet bar: UPower's display device (the one Plasma shows)
+        bus.connect(QStringLiteral("org.freedesktop.UPower"), QStringLiteral("/org/freedesktop/UPower/devices/DisplayDevice"),
+                    QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this, SLOT(readBattery()));
+        readBattery();
+        QTimer::singleShot(0, this, [this] { applyTablet(); });
+
         watchDownloads();
 
         // The KWin script sends the stacking order on every change; ask for it once now, with
@@ -211,6 +233,25 @@ public:
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
     QVariantList transfers() const { return m_transfers; }
+    bool tablet() const { return m_tablet; }
+    int tabletBarHeight() const { return m_tabletBarHeight; }
+    int battery() const { return m_battery; }
+    bool charging() const { return m_charging; }
+
+    // ---- tablet bar ---------------------------------------------------------------------------
+    // "Present" for now: the presentations folder in the file manager.
+    Q_INVOKABLE void openPresentations()
+    {
+        QProcess::startDetached(QStringLiteral("xdg-open"), {QDir::home().filePath(QStringLiteral("Nextcloud/Präsentationen"))});
+    }
+    // The desktop: KWin's "show desktop" switched on (not toggled); activating a window ends it.
+    Q_INVOKABLE void showDesktop()
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                                                        QStringLiteral("org.kde.KWin"), QStringLiteral("showDesktop"));
+        m << true;
+        QDBusConnection::sessionBus().asyncCall(m);
+    }
     QVariantList downloads() const { return m_downloads; }
     bool canConstrain() const { return m_canConstrain; }
 
@@ -549,6 +590,20 @@ public Q_SLOTS:
         Q_EMIT transfersChanged();
     }
 
+    Q_SCRIPTABLE void setRightSide(bool open) { m_rightOpen = open; }
+
+    // Tests only: act as if KWin had switched tablet mode (KWin's own state cannot be set from
+    // outside; the rulers and the KWin script do not follow). The next real switch wins.
+    //   busctl --user call org.raster.Left /left org.raster.Left tabletTest b true
+    Q_SCRIPTABLE void tabletTest(bool on)
+    {
+        QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(QStringLiteral("org.raster.Rulers"),
+            QStringLiteral("/rulers"), QStringLiteral("org.raster.Rulers"), QStringLiteral("tabletTest")) << on);
+        tabletModeChanged(on);
+    }
+    // Tests only: a tap on a tab of the tablet bar (desktop, notes, draw, present).
+    Q_SCRIPTABLE void tabletTap(const QString &tab) { Q_EMIT tabletTapRequested(tab); }
+
     Q_SCRIPTABLE void windowDrag(const QString &id)
     {
         if (id == m_minimizeTarget) return;
@@ -579,15 +634,36 @@ Q_SIGNALS:
     void fullScreenChanged();
     void minimizeTargetChanged();
     void transfersChanged();
+    void batteryChanged();
+    void tabletTapRequested(const QString &tab);
     void downloadsChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
     {
+        if (on == m_tablet) return;
         m_tablet = on;
         if (on) setOpen(false);
         apply(false);                                // the ruler goes too
         Q_EMIT rulersChanged();
+        // the right side: closed while folded, opened again only if it was open before
+        if (on && m_rightOpen) { toggleRightSide(); m_rightByTablet = true; }
+        else if (!on && m_rightByTablet) { toggleRightSide(); m_rightByTablet = false; }
+        applyTablet();
+    }
+
+    void readBattery()
+    {
+        QDBusInterface dev(QStringLiteral("org.freedesktop.UPower"), QStringLiteral("/org/freedesktop/UPower/devices/DisplayDevice"),
+                           QStringLiteral("org.freedesktop.UPower.Device"), QDBusConnection::systemBus());
+        const bool present = dev.isValid() && dev.property("IsPresent").toBool();
+        const int pct = present ? qRound(dev.property("Percentage").toDouble()) : -1;
+        const uint state = dev.property("State").toUInt();                  // 1 charging, 4 full
+        const bool charging = present && (state == 1 || state == 4 || state == 5);
+        if (pct == m_battery && charging == m_charging) return;
+        m_battery = pct;
+        m_charging = charging;
+        Q_EMIT batteryChanged();
     }
 
 private:
@@ -641,12 +717,68 @@ private:
     }
 
     // Ask the KWin script to fetch and apply m_request (its shortcut has no key).
-    void invokeApply()
+    void invokeApply() { invokeKWinShortcut(QStringLiteral("RasterApplyWindowOrder")); }
+
+    void invokeKWinShortcut(const QString &name)
     {
         QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
                                                         QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
-        m << QStringLiteral("RasterApplyWindowOrder");
+        m << name;
         QDBusConnection::sessionBus().asyncCall(m);
+    }
+
+    // Height of Plasma's panels at the top (logical px), asked from plasmashell; 36 if it cannot say.
+    static int topPanelHeight()
+    {
+        QDBusInterface shell(QStringLiteral("org.kde.plasmashell"), QStringLiteral("/PlasmaShell"), QStringLiteral("org.kde.PlasmaShell"));
+        shell.setTimeout(1000);
+        const QDBusReply<QString> r = shell.call(QStringLiteral("evaluateScript"),
+            QStringLiteral("print(panels().filter(p => p.location === 'top').reduce((h, p) => h + p.height, 0))"));
+        bool ok = false;
+        const int h = r.isValid() ? r.value().trimmed().toInt(&ok) : 0;
+        return ok ? h : 36;
+    }
+
+    // The right side's own toggle, the same desktop file its other ways use.
+    static void toggleRightSide()
+    {
+        QProcess::startDetached(QStringLiteral("kstart"), {QStringLiteral("--application"), QStringLiteral("net.local.kitten")});
+    }
+
+    // Tablet bar: shown only in tablet mode, on eDP-1, as high as the panel it covers.
+    void applyTablet()
+    {
+        QScreen *s = builtInScreen();
+        const bool want = m_tablet && s;
+        if (!want) {
+            if (m_tabletBar) m_tabletBar->hide();
+            return;
+        }
+        m_tabletBarHeight = topPanelHeight();
+        Q_EMIT rulersChanged();
+        if (!m_tabletBar || m_tabletBar->screen() != s) {
+            m_tabletBar = std::make_unique<QQuickView>();
+            m_tabletBar->setScreen(s);
+            m_tabletBar->setColor(Qt::black);
+            m_tabletBar->setFlags(Qt::FramelessWindowHint);
+            LS *ls = LS::get(m_tabletBar.get());
+            ls->setScreen(s);
+            ls->setLayer(LS::LayerOverlay);                  // over the Plasma panel
+            ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+            // KWin type dock, like the panel it covers: no effect animates it, and KWin's "show
+            // desktop" (the Desktop tab) leaves docks in place (a utility would go with it)
+            ls->setScope(QStringLiteral("dock"));
+            ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft | LS::AnchorRight));
+            ls->setExclusiveZone(-1);                        // at the very top; the panel holds the zone
+            m_tabletBar->setResizeMode(QQuickView::SizeRootObjectToView);
+            KLocalization::setupLocalizedContext(m_tabletBar->engine());
+            m_tabletBar->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
+            m_tabletBar->setSource(QUrl(QStringLiteral("qrc:/raster-left/TabletBar.qml")));
+            for (const auto &e : m_tabletBar->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
+        }
+        LS::get(m_tabletBar.get())->setDesiredSize(QSize(0, m_tabletBarHeight));
+        m_tabletBar->resize(s->geometry().width(), m_tabletBarHeight);
+        m_tabletBar->show();
     }
 
     // The view lives as long as the program; only its surface comes and goes. QML sees "open"
@@ -662,7 +794,10 @@ private:
         ls->setScreen(s);
         ls->setLayer(LS::LayerTop);                      // KWin's dock layer, like the kitty side
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);   // clicks must not take focus from the windows it lists
-        ls->setScope(QStringLiteral("raster-left"));
+        // The namespace sets KWin's window type: "dock", like Plasma's panel. No effect but
+        // rasterslide animates docks (Scale and Fade take normal windows and dialogs; they only
+        // look whether another effect grabbed the window first, so the order would decide).
+        ls->setScope(QStringLiteral("dock"));
         ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorBottom));
         m_view->setResizeMode(QQuickView::SizeRootObjectToView);
         KLocalization::setupLocalizedContext(m_view->engine());   // i18n() in QML
@@ -686,7 +821,7 @@ private:
         ls->setScreen(s);
         ls->setLayer(LS::LayerOverlay);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
-        ls->setScope(QStringLiteral("raster-left-preview"));
+        ls->setScope(QStringLiteral("utility"));        // KWin type utility: no effect animates it
         ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop));
         ls->setExclusiveZone(-1);
         m_preview->setResizeMode(QQuickView::SizeRootObjectToView);
@@ -855,6 +990,12 @@ private:
     double m_cornerFrom = 120;                       // see corner()
     std::unique_ptr<QQuickView> m_view;
     std::unique_ptr<QQuickView> m_preview;
+    std::unique_ptr<QQuickView> m_tabletBar;
+    int m_tabletBarHeight = 36;
+    bool m_rightOpen = false;                        // the right side is open (KWin script)
+    bool m_rightByTablet = false;                    // tablet mode closed it: open it again after
+    int m_battery = -1;
+    bool m_charging = false;
 };
 
 int main(int argc, char **argv)
