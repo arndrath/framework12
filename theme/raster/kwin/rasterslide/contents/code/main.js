@@ -100,6 +100,43 @@ function sideOf(w) { return isLeftBar(w) ? "left" : isRightSide(w) ? "right" : n
 
 function isRuler(w) { return w.windowClass.split(" ")[0] === "raster-rulers"; }
 
+// The top ruler (raster-rulers: face and reserve, both of window type dock) comes and goes
+// vertically: it slides up under the bar above it when it goes (tablet mode, Meta+R, full
+// screen) and down from under it when it comes. The windows below glide along with the 14 px
+// the ruler's zone gives or takes. If KWin moves a ruler while it slides (its place right of the
+// left ruler is only known once raster-left is back), it keeps sliding from where it is painted,
+// at its new x.
+const tops = new Map();          // ruler window -> {ids, from, start, dur}  (y offsets, to 0 or from 0)
+function topOffset(a) { return lerp(a.from, a.to, ease(progress(a))); }
+function topSlide(w, opening) {
+    const d = duration();
+    const prev = tops.get(w);
+    if (prev) { cancel(prev.ids); tops.delete(w); }
+    const away = -(w.height + EPS);
+    const from = prev && progress(prev) < 1 ? topOffset(prev) : opening ? away : 0;
+    const to = opening ? 0 : away;
+    const dur = Math.round(d * Math.abs(to - from) / Math.abs(away));
+    toggledAt = Date.now();
+    toggleDuration = dur;
+    toggledSide = "top";
+    effect.grab(w, opening ? Effect.WindowAddedGrabRole : Effect.WindowClosedGrabRole);
+    if (dur <= 0) return;
+    const ids = animate({ window: w, duration: dur, curve: CURVE,
+        animations: [{ type: Effect.Translation, from: { value1: 0, value2: from }, to: { value1: 0, value2: to } }] });
+    tops.set(w, { ids: ids, from: from, to: to, start: Date.now(), dur: dur });
+    for (const m of recent.splice(0)) {
+        if (Date.now() - m.t >= 150 || m.w.deleted || isRuler(m.w)) continue;
+        glide(m.w, m.old, remaining());
+    }
+}
+// A ruler moved by KWin while it slides in: go on from the painted height, without a sideways glide.
+function topMoved(w) {
+    const a = tops.get(w);
+    if (!a || w.deleted || progress(a) >= 1) return false;
+    if (a.to === 0) topSlide(w, true);
+    return true;
+}
+
 // Where w is painted now, if it is still gliding; null otherwise.
 function painted(w) {
     const g = glides.get(w);
@@ -236,7 +273,7 @@ function changed(w, oldGeometry) {
     // The bar changes width in place when the rulers go on or off while it is open.
     if (isLeftBar(w) && !w.deleted && Math.abs(w.width - oldGeometry.width) <= NARROW)
         barRuler = Math.max(0, barRuler + w.width - oldGeometry.width);
-    if (w.deleted || w.move || w.resize || !(w.normalWindow || w.dialog) || sideOf(w) || isRasterLeft(w)) return;
+    if (w.deleted || w.move || w.resize || !(w.normalWindow || w.dialog || isRuler(w)) || sideOf(w) || isRasterLeft(w)) return;
     const old = { x: oldGeometry.x, y: oldGeometry.y, width: oldGeometry.width, height: oldGeometry.height };
     if (Math.abs(old.x - w.x) < EPS && Math.abs(old.y - w.y) < EPS
         && Math.abs(old.width - w.width) < EPS && Math.abs(old.height - w.height) < EPS) return;
@@ -248,9 +285,10 @@ function changed(w, oldGeometry) {
         return;
     }
     const inSlide = Date.now() - toggledAt < WINDOW;
-    // Rulers (layer-shell, count as normal) glide only with the left bar: the left ruler moves
+    // Rulers (layer-shell, window type dock) glide only with the left bar: the left ruler moves
     // with it. The right side slides over the top ruler, which stays where it is.
     if (isRuler(w)) {
+        if (topMoved(w)) return;
         if (inSlide && toggledSide === "left") rulerGlide(w, old);
         else if (inSlide) return;
         else if (gliding(w)) glide(w, old, remaining());        // the next toggle is on its way
@@ -293,6 +331,7 @@ function narrowClosed(w) {
 effects.windowAdded.connect(w => {
     watch(w);
     if (isRasterLeftCut(w)) { effect.grab(w, Effect.WindowAddedGrabRole); return; }
+    if (isRuler(w)) { topSlide(w, true); return; }
     if (isLeftRuler(w)) { narrowAdded(w); return; }
     const which = sideOf(w);
     if (which) sideToggled(w, true, which);
@@ -301,6 +340,7 @@ effects.windowClosed.connect(w => {
     glides.delete(w);
     rulerStart.delete(w);
     if (isRasterLeftCut(w)) { effect.grab(w, Effect.WindowClosedGrabRole); return; }
+    if (isRuler(w)) { topSlide(w, false); tops.delete(w); return; }
     if (isLeftRuler(w)) { narrowClosed(w); return; }
     if (isLeftBar(w)) wideGone = Date.now();
     const which = sideOf(w);

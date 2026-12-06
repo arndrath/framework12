@@ -87,7 +87,9 @@ public:
         ls->setLayer(LS::LayerBottom);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
         Q_UNUSED(edge)
-        ls->setScope(QStringLiteral("raster-rulers-top"));
+        // Namespace "dock": KWin's window type dock, like the panel. Only rasterslide animates
+        // the ruler (up under the bar and down again); Scale and Fade take normal windows only.
+        ls->setScope(QStringLiteral("dock"));
         ls->setExclusiveZone(THICKNESS);
         ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft | LS::AnchorRight));
         ls->setDesiredSize(QSize(0, THICKNESS));            // 0: as long as KWin allows
@@ -116,7 +118,7 @@ public:
         ls->setScreen(screen);
         ls->setLayer(LS::LayerTop);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
-        ls->setScope(edge == Top ? QStringLiteral("raster-rulers-top-face") : QStringLiteral("raster-rulers-left-face"));
+        ls->setScope(QStringLiteral("dock"));               // window type dock, see Reserve
         ls->setExclusiveZone(-1);                           // ignore all zones, place by margins
         ls->setAnchors(LS::Anchors(LS::AnchorTop | LS::AnchorLeft));
     }
@@ -312,6 +314,9 @@ public Q_SLOTS:
     }
 
     Q_SCRIPTABLE void toggle() { setEnabled(!m_enabled); }
+
+    // Tests only: as if KWin's tablet mode changed (raster-left's tabletTest passes it on).
+    Q_SCRIPTABLE void tabletTest(bool on) { tabletModeChanged(on); }
 
     Q_SCRIPTABLE void setEnabled(bool on)
     {

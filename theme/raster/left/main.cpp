@@ -595,7 +595,12 @@ public Q_SLOTS:
     // Tests only: act as if KWin had switched tablet mode (KWin's own state cannot be set from
     // outside; the rulers and the KWin script do not follow). The next real switch wins.
     //   busctl --user call org.raster.Left /left org.raster.Left tabletTest b true
-    Q_SCRIPTABLE void tabletTest(bool on) { tabletModeChanged(on); }
+    Q_SCRIPTABLE void tabletTest(bool on)
+    {
+        QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(QStringLiteral("org.raster.Rulers"),
+            QStringLiteral("/rulers"), QStringLiteral("org.raster.Rulers"), QStringLiteral("tabletTest")) << on);
+        tabletModeChanged(on);
+    }
     // Tests only: a tap on a tab of the tablet bar (desktop, notes, draw, present).
     Q_SCRIPTABLE void tabletTap(const QString &tab) { Q_EMIT tabletTapRequested(tab); }
 

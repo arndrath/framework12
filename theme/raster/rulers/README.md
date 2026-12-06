@@ -11,6 +11,7 @@ Two rulers in the black frame (Block 2, design principle 10): top, right under t
 - **Meta+R** switches both rulers: this program keeps the switch (`~/.config/rasterrulersrc`), the KWin script passes the new state to `raster-left`
 - right side open: the top ruler stays in the background and runs on to the screen edge; the side slides in over it and covers it (the KWin script keeps the side above the ruler). Ending it at the side would let the paper show through while the side is still sliding in.
 - hidden in tablet mode and while a full-screen window is up; follows rotation; only on eDP-1
+- both surfaces have the window type `dock` (layer-shell namespace): the effect `rasterslide` slides the ruler up under the bar when it goes and down from under it when it comes; KWin's own open/close animations leave it alone. For tests: `busctl --user call org.raster.Rulers /rulers org.raster.Rulers tabletTest b true`
 - every line is snapped to one physical pixel
 
 | File | What |
