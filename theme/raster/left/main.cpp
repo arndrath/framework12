@@ -39,6 +39,11 @@
 //     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
 //                          can read them (it owns org.kde.JobViewServer). When the sender goes
 //                          away (plasmashell restarts), the list is emptied.
+// Downloads: Firefox reports its downloads to nobody outside it (on Wayland), so the bar watches
+// the download folder (xdg-user-dir DOWNLOAD) for "*.part" files, which Firefox writes while it
+// downloads. Each second, while there are any, it measures them: name, size, speed. The total
+// is not on disk, so no percent. A .part that has not grown for 2 minutes is not shown (a
+// leftover after a crash, or paused for long).
 // Pins and what the script holds are kept in $XDG_RUNTIME_DIR/raster-left/pins.json, so they
 // survive a restart of raster-left or of the script within the session (window ids are
 // KWin's, they do not outlive the session).
@@ -53,7 +58,9 @@
 #include <QDBusServiceWatcher>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QDateTime>
 #include <QDir>
+#include <QFileSystemWatcher>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -146,6 +153,7 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
     Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
+    Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)    // *.part in the download folder
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
 
 public:
@@ -176,6 +184,8 @@ public:
         bus.connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
                     QStringLiteral("tabletModeChanged"), this, SLOT(tabletModeChanged(bool)));
 
+        watchDownloads();
+
         // The KWin script sends the stacking order on every change; ask for it once now, with
         // the pins of this session (none after a login): the script holds exactly these.
         loadPins();
@@ -201,6 +211,7 @@ public:
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
     QVariantList transfers() const { return m_transfers; }
+    QVariantList downloads() const { return m_downloads; }
     bool canConstrain() const { return m_canConstrain; }
 
     // ---- programs at the top ----------------------------------------------------------------
@@ -568,6 +579,7 @@ Q_SIGNALS:
     void fullScreenChanged();
     void minimizeTargetChanged();
     void transfersChanged();
+    void downloadsChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
@@ -711,6 +723,57 @@ private:
         m_view->show();
     }
 
+    // ---- downloads (*.part) ----------------------------------------------------------------
+    void watchDownloads()
+    {
+        m_downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        if (m_downloadDir.isEmpty() || !QFileInfo(m_downloadDir).isDir()) return;
+        m_downloadWatch = new QFileSystemWatcher({m_downloadDir}, this);
+        connect(m_downloadWatch, &QFileSystemWatcher::directoryChanged, this, &Left::scanDownloads);
+        m_downloadTick.setInterval(1000);            // files grow without a directory change
+        connect(&m_downloadTick, &QTimer::timeout, this, &Left::scanDownloads);
+        scanDownloads();
+    }
+    void scanDownloads()
+    {
+        static constexpr qint64 STALE_MS = 2 * 60 * 1000;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QHash<QString, Part> seen;
+        QVariantList list;
+        const QFileInfoList files = QDir(m_downloadDir).entryInfoList({QStringLiteral("*.part")}, QDir::Files | QDir::Hidden, QDir::Time);
+        for (const QFileInfo &fi : files) {
+            const QString path = fi.absoluteFilePath();
+            // first seen: it last grew when it was last written
+            Part p = m_parts.value(path, Part{fi.size(), now, 0, fi.lastModified().toMSecsSinceEpoch()});
+            if (fi.size() != p.size) {               // grew: speed over the time since last time
+                const qint64 dt = qMax<qint64>(1, now - p.at);
+                const double v = (fi.size() - p.size) * 1000.0 / dt;
+                p.speed = p.speed > 0 ? 0.5 * p.speed + 0.5 * v : v;
+                p.size = fi.size();
+                p.at = now;
+                p.grew = now;
+            } else if (now - p.grew > 3000) {
+                p.speed = 0;                         // standing still
+            }
+            if (now - qMax(p.grew, fi.lastModified().toMSecsSinceEpoch()) > STALE_MS) continue;
+            seen.insert(path, p);
+            QString name = fi.fileName();
+            name.chop(5);                            // ".part"
+            list << QVariantMap{{QStringLiteral("id"), QStringLiteral("part:") + path},
+                                {QStringLiteral("name"), name},
+                                {QStringLiteral("state"), 1},
+                                {QStringLiteral("processed"), p.size},
+                                {QStringLiteral("total"), 0},
+                                {QStringLiteral("speed"), qRound64(p.speed)},
+                                {QStringLiteral("dest"), QUrl::fromLocalFile(m_downloadDir).toString()}};
+        }
+        m_parts = seen;
+        if (m_parts.isEmpty()) m_downloadTick.stop(); else if (!m_downloadTick.isActive()) m_downloadTick.start();
+        if (list == m_downloads) return;
+        m_downloads = list;
+        Q_EMIT downloadsChanged();
+    }
+
     // $XDG_RUNTIME_DIR/raster-left/pins.json: gone with the session, like the window ids.
     static QString pinsFile()
     {
@@ -771,6 +834,12 @@ private:
     QStringList m_held, m_above;                   // what the KWin script holds (setPinHold)
     QString m_minimizeTarget;
     QVariantList m_transfers;
+    struct Part { qint64 size; qint64 at; double speed; qint64 grew; };   // a .part as last measured
+    QString m_downloadDir;
+    QFileSystemWatcher *m_downloadWatch = nullptr;
+    QTimer m_downloadTick;
+    QHash<QString, Part> m_parts;
+    QVariantList m_downloads;
     QDBusServiceWatcher *m_transferWatch = nullptr;
     bool m_canConstrain = true;
     QJsonObject m_request;
