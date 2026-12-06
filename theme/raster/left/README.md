@@ -8,7 +8,7 @@ The left bar of the Raster desktop (Block 4, PR A): tools and running programs, 
 - **Live preview** of a window when the pointer rests on its entry (0.4 s), inside the bar, nothing floats. Previews exist only while the bar is open: closing it ends every PipeWire stream
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
 - **left ruler** (point 12): drawn by `raster-left` itself, in the same surface as the bar, so it is fixed to it. Closed, the surface is only 14 px wide: the ruler at the screen edge with the corner top left; open, it is bar + ruler at the bar's right edge, and the zone is their width. Same scale, colours and device pixels as the top ruler (`ruler.h`); the pointer mark comes from the KWin script, like for `raster-rulers`. Meta+R switches it with the top ruler; then closed = no surface. In tablet mode it goes with the bar
-- **top left screen corner** (point 14): pushing the pointer into it opens or closes the bar, with KDE's delay and cooldown for screen edges. Not while a window is dragged or resized, not while a full-screen window is up, not in tablet mode
+- **top left screen corner** (points 14, 18): the panel icon follows the pointer as it nears the corner (within 40 px): the sidebar's edge in the icon wanders from the frame's left side (not to be seen) to its place, the strip filled behind it; in the corner the icon is full and the bar opens. Open, the other way round, and in the corner it closes. Then nothing until the pointer has left the 40 px. Reduced motion (*Animation speed: Instant*): only the two end states. The panel window begins at the screen's corner, so this needs no KWin screen edge and shows no glow. While a window is dragged or a full-screen window is up the panel gets no pointer; in tablet mode raster-left stays closed
 - only on eDP-1, hidden in tablet mode
 - texts in English, German as a translation (`po/de/`), following *System Settings → Region & Language* (KI18n, gettext)
 
@@ -16,7 +16,7 @@ Toggle, all four the same D-Bus call (`toggle` on `org.raster.Left`):
 
 | Way | What |
 | --- | --- |
-| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = outline and line, open = the strip left of the line filled. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
+| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = the frame alone (the line lies on its left side), open = line at its place and the strip left of it filled; in between while the pointer nears the screen corner. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
 | top left corner | the pointer pushed into the screen corner (KWin screen edge) |
 | **Meta+Backspace** | KWin script shortcut *Raster: Toggle Left Sidebar* (KWin's *Window Restore* gives up this key, see below) |
 | **3 fingers right** | InputActions gesture (needs a new login after installing) |
@@ -131,4 +131,7 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - slow-motion run (animation factor 8): bar slides in from the left edge and out, windows glide along
 - live previews: 3 at once (two terminals redrawing 20×/s): raster-left 5 %, KWin 16 % of one core (closed: 0 % / 10 %); after closing no PipeWire screencast node is left
 
-Not tested: the top left corner and hovering the icon (no pointer input from the session), pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.
+- point 18: icon at three stages (screenshots from builds with a fixed value); the pointer stood at 24,5 during the session, and the icon showed the matching stage
+- point 19: left ruler numbers drawn 1:1 into whole device pixels (18 px wide at 125 %, no scaling): 4× zoom next to the top ruler, same glyphs
+
+Not tested: reaching the corner and hovering the icon (no pointer input from the session), pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.

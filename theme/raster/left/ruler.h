@@ -14,13 +14,19 @@
 #include <QFontMetrics>
 #include <QImage>
 #include <QPainter>
-#include <QQuickPaintedItem>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QSGSimpleTextureNode>
+#include <QSGTexture>
 
 #include <climits>
 #include <cmath>
 
-class RulerItem : public QQuickPaintedItem
+// Drawn into an image of whole device pixels and shown 1:1 (nearest, no scaling): the item is
+// exactly as wide as that image, ceil(14 × dpr) device px (18 at 125 %, 14.4 logical px), so
+// nothing is stretched to 17.5 px and blurred. The surface ends where it ends; what lies past
+// its edge is cut by KWin, as with raster-rulers.
+class RulerItem : public QQuickItem
 {
     Q_OBJECT
     // Where the surface's top is, logical px from the screen's top edge (from the KWin script).
@@ -29,19 +35,18 @@ class RulerItem : public QQuickPaintedItem
     Q_PROPERTY(qreal mark READ mark WRITE setMark NOTIFY changed)
     // Only black (a full-screen window is up): like raster-rulers, which hides its face then.
     Q_PROPERTY(bool blank READ blank WRITE setBlank NOTIFY changed)
+    // Width in logical px that covers whole device pixels (set the item's width to it).
+    Q_PROPERTY(qreal deviceWidth READ deviceWidth NOTIFY changed)
 
 public:
     static constexpr int THICKNESS = 14;            // logical px, like raster-rulers
 
     explicit RulerItem(QQuickItem *parent = nullptr)
-        : QQuickPaintedItem(parent)
+        : QQuickItem(parent)
     {
-        setAntialiasing(false);
-        setSmooth(false);
-        setFillColor(Qt::black);
-        connect(this, &QQuickItem::windowChanged, this, [this] { fitTexture(); });
-        connect(this, &QQuickItem::widthChanged, this, [this] { fitTexture(); });
-        connect(this, &QQuickItem::heightChanged, this, [this] { fitTexture(); });
+        setFlag(ItemHasContents, true);
+        connect(this, &QQuickItem::windowChanged, this, [this] { m_cache = {}; update(); Q_EMIT changed(); });
+        connect(this, &QQuickItem::heightChanged, this, [this] { update(); });
     }
 
     qreal origin() const { return m_origin; }
@@ -57,18 +62,37 @@ public:
     }
     bool blank() const { return m_blank; }
     void setBlank(bool on) { if (on != m_blank) { m_blank = on; update(); Q_EMIT changed(); } }
+    qreal deviceWidth() const { const qreal dpr = ratio(); return std::ceil(THICKNESS * dpr) / dpr; }
 
-    void paint(QPainter *p) override
+protected:
+    void itemChange(ItemChange change, const ItemChangeData &data) override
     {
+        if (change == ItemDevicePixelRatioHasChanged) { m_cache = {}; update(); Q_EMIT changed(); }
+        QQuickItem::itemChange(change, data);
+    }
+
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override
+    {
+        auto *node = static_cast<QSGSimpleTextureNode *>(old);
+        if (!window() || width() <= 0 || height() <= 0) { delete node; return nullptr; }
         const qreal dpr = ratio();
-        const QSize dev(std::ceil(width() * dpr), std::ceil(height() * dpr));
-        p->resetTransform();                       // device pixels from here
-        p->fillRect(QRect(QPoint(), dev), Qt::black);
-        if (m_blank) return;
+        const QSize dev(std::ceil(THICKNESS * dpr), std::ceil(height() * dpr));
         if (m_cache.size() != dev || m_cacheDpr != dpr) rebuild(dev, dpr);
-        p->drawImage(0, 0, m_cache);
-        if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height())
-            p->fillRect(0, m_markDevice, dev.width(), 1, QColor(0xf2, 0xf2, 0xf2));   // topink
+
+        QImage img = m_cache;
+        if (m_blank) img.fill(Qt::black);
+        else if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height()) {
+            QPainter p(&img);
+            p.fillRect(0, m_markDevice, dev.width(), 1, QColor(0xf2, 0xf2, 0xf2));   // topink
+        }
+        if (!node) {
+            node = new QSGSimpleTextureNode;
+            node->setOwnsTexture(true);
+            node->setFiltering(QSGTexture::Nearest);
+        }
+        node->setTexture(window()->createTextureFromImage(img));
+        node->setRect(0, 0, dev.width() / dpr, dev.height() / dpr);
+        return node;
     }
 
 Q_SIGNALS:
@@ -76,15 +100,6 @@ Q_SIGNALS:
 
 private:
     qreal ratio() const { return window() ? window()->effectiveDevicePixelRatio() : 1.0; }
-
-    // The texture is exactly as many device pixels as the item covers.
-    void fitTexture()
-    {
-        const qreal dpr = ratio();
-        setTextureSize(QSize(std::ceil(width() * dpr), std::ceil(height() * dpr)));
-        m_cache = {};
-        update();
-    }
 
     // Logical position from the screen's top -> device pixel in this item. KWin puts the surface
     // origin on the device pixel qRound(origin * dpr); a position covers the pixel it starts in.
@@ -97,6 +112,7 @@ private:
 
     static int tickLength(int l) { return l % 100 == 0 ? 9 : l % 50 == 0 ? 6 : 3; }
 
+    // The same drawing as raster-rulers' left face had (theme/raster/rulers, Face::rebuild).
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
@@ -112,6 +128,7 @@ private:
         const QFontMetrics fm(font);
 
         const int gap = qRound(2 * dpr);                     // number <-> long tick
+        // Numbers stay clear of the short ticks: their baseline is 1 px left of them.
         const int baseline = dev.width() - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
         const int origin = qRound(m_origin * dpr);           // device px from the screen's top
         const int first = origin + corner(dpr);              // below the corner

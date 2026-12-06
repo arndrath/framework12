@@ -15,7 +15,7 @@ Item {
 
     RL.Ruler {
         x: rasterLeft.open ? rasterLeft.barWidth : 0
-        width: 14                          // RulerItem::THICKNESS
+        width: deviceWidth                 // whole device pixels: drawn 1:1
         height: parent.height
         visible: rasterLeft.rulers
         origin: rasterLeft.surfaceY

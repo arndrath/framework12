@@ -299,14 +299,8 @@ registerShortcut("RasterRulersToggle", "Raster: Toggle Rulers", "Meta+R", () => 
 registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backspace",
                  () => callDBus(...LEFT, "toggle"));
 
-// The pointer pushed into the top left corner toggles the bar too. KDE's delay and cooldown
-// for screen edges apply (System Settings → Screen Edges). Not while a window is dragged or
-// resized, and not while a full-screen window is up; in tablet mode raster-left stays closed.
-registerScreenEdge(KWin.ElectricTopLeft, () => {
-    if (workspace.windowList().some(w => !w.deleted && (w.move || w.resize))) return;
-    if (fullScreenUp()) return;
-    callDBus(...LEFT, "toggle");
-});
+// The top left screen corner is handled by the panel icon (org.arndrath.rasterleft) from the
+// pointer position: a KWin screen edge here would show KDE's glow in the corner.
 
 // ---- wiring -------------------------------------------------------------------------------
 
