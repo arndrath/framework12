@@ -85,6 +85,10 @@ KWin measures its quick tile zones from the maximise area, which starts right of
 
 Tested with KWin's keyboard move (*Move window*, arrow keys move window and pointer, Enter drops, Escape cancels; a virtual keyboard over `/dev/uinput`): free, maximised and quick-tiled windows dropped on the bar are minimised and come back as they were; dropped outside the bar they just move; Escape over the bar changes nothing; no tile outline over the bar. Not tested: a real mouse drag (the same KWin move, started by the title bar).
 
+**9. Tablet mode: windows** (script). `raster-left` switches and tells the script through two internal shortcuts (*Raster (internal): tablet mode on/off*, invoked over kglobalaccel; a script gets no D-Bus calls), before it takes the bar and the sides away or brings them back; on load the script asks `isTablet`. Folded, every application window (normal, not transient, maximisable) is maximised, the ones there and every new one, and a maximised window has no title bar (`noBorder`; taken out of maximised it gets it back). Folded back, each gets back what it had: its place and size, maximised or tiled, its title bar, and its place from before it made room for a side. A window that came while folded goes back to where KWin first put it. Dialogs stay as they are. The old state is in memory only: if the script is reloaded while folded, the windows stay maximised when folded back.
+
+The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in from the left screen edge and out to it when it comes or goes on its own (tablet mode, Meta+R), with the top ruler going up or down at the same time. `raster-left` closes the narrow surface before it shows the bar, so a closing ruler starts sliding out and the bar, arriving in the same moment, cuts it off.
+
 ## Testing
 
 `tools/kwin-run.sh file.js name` loads a single script file. `console.warn()` goes to `journalctl --user`. The script has two config keys for testing (`kwinrc`, group `Script-raster`): `Debug=true` logs every step, and `OnlyClass=<window class>` limits the windows that make room to one class, so tests can use throw-away windows.

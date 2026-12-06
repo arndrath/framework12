@@ -29,6 +29,9 @@ The left bar of the Raster desktop (Block 4, PR A and A2): your programs and all
   - tabs switch: the line jumps under the tapped tab at once; its window comes to the front, maximised, and the previous mode's app is minimised (not closed). If the app is not running yet, a fine topmuted line wanders under the word while it starts (still with reduced motion), and the switch happens when its window is there. *Desktop* minimises the mode apps and shows the desktop (KWin's `showDesktop(true)`)
   - folded: the tab of the active window is selected, or *Desktop*. Xournal++ is started quietly in the background (minimised as its window comes) if it is not running; Krita is not
   - one surface in the overlay layer at the very top, over the panel, no zone of its own (the panel keeps holding its zone). The panel itself is not touched: folded back, the surface goes and it is exactly as before
+  - windows (KWin script, point 9 in `../kwin/README.md`): folded, every application window is maximised and has no title bar, new ones too; folded back, each gets its old place, size and title bar back
+  - the left ruler slides out to the left edge and in again, the top ruler up under the bar and down again; the tablet bar appears and goes with a hard cut
+  - on-screen keyboard: Plasma Keyboard as KWin's input method (`kwinrc` `[Wayland] InputMethod=/usr/share/applications/org.kde.plasma.keyboard.desktop`, Fedora's default too), mode *With Touch and Tablet* (KWin's default): it opens for a text field after a touch or in tablet mode, not for typing on the keyboard
   - KWin's tablet state cannot be set from outside (read-only property, no `TabletMode` key in `kwinrc` any more in 6.8.4). For tests: `busctl --user call org.raster.Left /left org.raster.Left tabletTest b true` (`raster-left` passes it on to `raster-rulers`) and `… tabletTap s notes` (a tap on a tab)
 - texts in English, German as a translation (`po/de/`), following *System Settings → Region & Language* (KI18n, gettext)
 
@@ -39,7 +42,6 @@ Toggle, all four the same D-Bus call (`toggle` on `org.raster.Left`):
 | panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = the frame alone (the line lies on its left side), open = line at its place and the strip left of it filled; in between while the pointer nears the screen corner. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
 | top left corner | the pointer pushed into the screen corner (KWin screen edge) |
 | **Meta+Backspace** | KWin script shortcut *Raster: Toggle Left Sidebar* (KWin's *Window Restore* gives up this key, see below) |
-| **3 fingers right** | InputActions gesture (needs a new login after installing) |
 
 ```fish
 busctl --user call org.raster.Left /left org.raster.Left toggle      # same by hand
@@ -107,7 +109,7 @@ What it writes:
 | `~/.local/share/plasma/plasmoids/org.arndrath.rasterleft/` | panel icon | same |
 | top panel (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) | icon in front, application launcher removed | same (adds the launcher back in front); backup `…appletsrc.bak-raster-left` |
 | kglobalaccel (`~/.config/kglobalshortcutsrc`) | Meta+Backspace: *Raster: Toggle Left Sidebar*; KWin *Window Restore*: no key | same (Meta+Backspace back to *Window Restore*); backup `kglobalshortcutsrc.bak-raster-left` |
-| `~/.config/inputactions/config.yaml` | block `# raster-left begin … end`: 3 fingers right | same (deletes the block), new login; backup `config.yaml.bak-raster-left` |
+| `~/.config/inputactions/config.yaml` | no gesture any more: an old block `# raster-left begin … end` (3 fingers right) is taken out, new login; backup `config.yaml.bak-raster-left` | same |
 | `~/.config/rasterleftrc` | optional settings, see below | same |
 | `~/.local/share/locale/de/LC_MESSAGES/{raster-left,plasma_applet_org.arndrath.rasterleft}.mo` | translations | same |
 | `~/.local/share/kwin/…` | KWin script and effect (updated) | see `../kwin/README.md` |
@@ -121,7 +123,7 @@ Backups are made once, before the first change, and never overwritten.
 | `fish install.fish --stop` | stop the program (it comes back on the next toggle or login) |
 | `fish install.fish --restart` | stop and start the installed program again, no build |
 | `fish install.fish --rebuild` | clean build, install, restart (after a Qt / Plasma update) |
-| `fish install.fish --remove` | remove everything above except the KWin script; log out and in for the gesture |
+| `fish install.fish --remove` | remove everything above except the KWin script; log out and in if an old gesture block was taken out |
 
 ## Settings
 

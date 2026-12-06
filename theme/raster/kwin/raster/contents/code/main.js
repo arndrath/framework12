@@ -11,6 +11,7 @@
 // 7. Layers (Block 4, A2): the bar lists the windows in stacking order. This script tells it the
 //    order, applies a new order or pins it asks for, and holds pinned windows in place.
 // 8. Drag a window onto the open left bar: it is minimised and goes back to where it was.
+// 9. Tablet mode: windows maximised and without title bar, back to their old place afterwards.
 // 5. Rulers (Block 2): the rulers are drawn by raster-rulers (theme/raster/rulers), a layer-shell
 //    client that cannot see the pointer or learn where KWin put it. This script tells it where
 //    its reserves are, where the pointer is and whether a full-screen window is up; it keeps
@@ -558,6 +559,60 @@ function putBack(w, d) {
     else if (!d.tile && !sameRect(w.frameGeometry, d.from)) w.frameGeometry = d.from;
 }
 
+// ---- 9. tablet mode ---------------------------------------------------------------------------
+//
+// raster-left is the one place that switches; it tells this script through two internal
+// shortcuts (a script gets no D-Bus calls), before it takes the bar and the sides away or brings
+// them back, and is asked once on load (isTablet). While folded:
+//   - every application window is maximised, the ones there when folding and every new one;
+//   - a maximised window has no title bar (one taken out of maximised gets it back);
+// folding back, each gets back what it had before: its place and size, maximised, tiled, its
+// title bar. A window that came while folded goes back to where KWin first put it. Dialogs and
+// other transient windows stay as they are.
+
+let tablet = false;
+const beforeTablet = new Map();  // window -> {geo, saved, maximize, tile, noBorder}
+
+function tabletWindow(w) {
+    return w && !w.deleted && w.normalWindow && !w.transient && w.maximizable && w.managed
+        && w.layer !== DOCK_LAYER && !isKRunner(w) && !isRuler(w) && w.resourceClass !== "raster-left";
+}
+
+function tabletAdopt(w) {
+    if (!tabletWindow(w) || beforeTablet.has(w)) return;
+    beforeTablet.set(w, { geo: copy(w.frameGeometry), saved: saved.get(w) || null,
+                          maximize: w.maximizeMode, tile: w.tile, noBorder: w.noBorder });
+    saved.delete(w);
+    if (!w.fullScreen && w.maximizeMode !== 3) w.setMaximize(true, true);
+    w.noBorder = w.maximizeMode === 3;
+    log("tablet adopt " + w.caption);
+}
+
+function tabletRelease(w, b) {
+    if (w.deleted) return;
+    w.noBorder = b.noBorder;
+    if (b.tile) { w.tile = b.tile; return; }
+    if (b.maximize) { w.setMaximize(!!(b.maximize & 1), !!(b.maximize & 2)); return; }
+    if (w.maximizeMode !== 0) w.setMaximize(false, false);
+    if (!sameRect(w.frameGeometry, b.geo)) w.frameGeometry = b.geo;
+    if (b.saved) saved.set(w, b.saved);          // it had made room for a side: back there later
+    log("tablet back " + w.caption + " -> " + fmt(b.geo));
+}
+
+function setTablet(on) {
+    if (on === tablet) return;
+    tablet = on;
+    log("tablet " + on);
+    if (on) for (const w of workspace.stackingOrder) tabletAdopt(w);
+    else {
+        for (const [w, b] of beforeTablet) tabletRelease(w, b);
+        beforeTablet.clear();
+    }
+}
+
+registerShortcut("RasterTabletOn", "Raster (internal): tablet mode on", "", () => setTablet(true));
+registerShortcut("RasterTabletOff", "Raster (internal): tablet mode off", "", () => setTablet(false));
+
 // ---- wiring -------------------------------------------------------------------------------
 
 function hook(w) {
@@ -598,9 +653,13 @@ function hook(w) {
     w.interactiveMoveResizeStarted.connect(() => dragStarted(w));
     w.interactiveMoveResizeFinished.connect(() => { if (dragFinished(w)) return; saved.delete(w); fit(w, false); });
     // A window that comes back from maximised or minimised can land in a strip.
-    w.maximizedChanged.connect(() => fit(w, false));
+    w.maximizedChanged.connect(() => {
+        if (tablet && beforeTablet.has(w)) w.noBorder = w.maximizeMode === 3;
+        fit(w, false);
+    });
     w.minimizedChanged.connect(() => fit(w, true));
     fit(w, false);
+    if (tablet) tabletAdopt(w);
 }
 
 workspace.windowAdded.connect(hook);
@@ -612,6 +671,7 @@ workspace.windowRemoved.connect(w => {
     constraints = constraints.filter(([b, a]) => b !== w && a !== w);
     stackChanged();
     saved.delete(w);
+    beforeTablet.delete(w);
     sideClosed(w);
     rulerHidden(w);
     if (w.fullScreen) reportFullScreen();
@@ -619,4 +679,5 @@ workspace.windowRemoved.connect(w => {
 
 for (const w of workspace.windowList()) hook(w);
 callDBus(...LEFT, "pinState", resumePins);
+callDBus(...LEFT, "isTablet", on => setTablet(!!on));
 log("loaded");

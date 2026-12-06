@@ -14,7 +14,8 @@
 #   ~/.local/share/locale/<lang>/LC_MESSAGES/{raster-left,plasma_applet_org.arndrath.rasterleft}.mo
 #                                                     translations, built from po/ (German)
 #   kglobalaccel: Meta+Backspace -> "Raster: Toggle Left Sidebar" instead of KWin's "Window Restore"
-#   ~/.config/inputactions/config.yaml                3 fingers right (block between markers)
+#   ~/.config/inputactions/config.yaml                no gesture any more: an old block between
+#                                                     the markers is taken out (3 fingers right)
 # and runs ../kwin/install.fish (script + effect: windows make room, slide, shortcut).
 # Backups (once, before the first change): *.bak-raster-left next to the panel layout, the
 # shortcut file and the gesture file.
@@ -27,7 +28,6 @@ set service ~/.local/share/dbus-1/services/org.raster.Left.service
 set gestures ~/.config/inputactions/config.yaml
 set appletsrc ~/.config/plasma-org.kde.plasma.desktop-appletsrc
 set shortcuts ~/.config/kglobalshortcutsrc
-set toggle "busctl --user call org.raster.Left /left org.raster.Left toggle"
 set meta_backspace 285212675   # Qt key code of Meta+Backspace
 set locale_dir ~/.local/share/locale
 set domains raster-left plasma_applet_org.arndrath.rasterleft
@@ -132,21 +132,12 @@ backup $shortcuts
 set_keys 'Window Restore' 'Restore Window' ''
 set_keys RasterLeftToggle 'Raster: Toggle Left Sidebar' $meta_backspace
 
-# gesture: 3 fingers right (InputActions reads it at login)
-if test -e $gestures; and not grep -q '# raster-left begin' $gestures
+# gesture: none any more (Meta+Backspace and the corner open the bar). An old block from earlier
+# installs goes; InputActions reads the file at login.
+if test -e $gestures; and grep -q '# raster-left begin' $gestures
     backup $gestures
-    printf '%s\n' \
-        '' \
-        '    # raster-left begin' \
-        '    # 3 fingers right -> left sidebar open/closed' \
-        '    - type: swipe' \
-        '      fingers: 3' \
-        '      direction: right' \
-        '      actions:' \
-        '        - on: begin' \
-        "          command: $toggle" \
-        '    # raster-left end' >> $gestures
-    echo "gesture added: log out and in again to use it"
+    sed -i '/# raster-left begin/,/# raster-left end/d' $gestures
+    echo "gesture removed: log out and in again"
 end
 
 start_bar
