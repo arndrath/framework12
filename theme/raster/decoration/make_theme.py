@@ -27,7 +27,7 @@ PAD = dict(left=18, top=12, right=18, bottom=24)
 SHADOW = {"decoration": 0.20, "decoration-inactive": 0.11}
 FILL = 4                 # paper part of each corner / edge element
 
-BUTTON_W, BUTTON_H = 24, 18
+BUTTON_W, BUTTON_H = 18, 18   # macOS-like spacing: circles 22 px apart, 8 px between them
 STROKE = 1.0
 # sized like macOS: a small circle (14 px in the 28 px title bar) with a glyph about half its size
 CIRCLE_R = 7
@@ -50,18 +50,18 @@ BorderRight=4
 BorderBottom=4
 TitleEdgeTop=5
 TitleEdgeBottom=5
-TitleEdgeLeft=4
-TitleEdgeRight=4
+TitleEdgeLeft=6
+TitleEdgeRight=6
 TitleEdgeTopMaximized=5
 TitleEdgeBottomMaximized=5
-TitleEdgeLeftMaximized=4
-TitleEdgeRightMaximized=4
+TitleEdgeLeftMaximized=6
+TitleEdgeRightMaximized=6
 TitleBorderLeft=8
 TitleBorderRight=8
 TitleHeight=18
 ButtonWidth={BUTTON_W}
 ButtonHeight={BUTTON_H}
-ButtonSpacing=2
+ButtonSpacing=4
 ButtonMarginTop=0
 ExplicitButtonSpacer=10
 PaddingLeft={PAD['left']}
@@ -188,7 +188,7 @@ def button_svg(kind):
             back += f'<circle cx="{BUTTON_W / 2}" cy="{BUTTON_H / 2}" r="{CIRCLE_R}" fill="{bg}"/>'
         # scaled about the centre (12,9); the stroke keeps its width
         k = GLYPH_SCALE[kind]
-        glyph = (f'<path d="{GLYPHS[kind]}" transform="translate(12 9) scale({k}) translate(-12 -9)" '
+        glyph = (f'<path d="{GLYPHS[kind]}" transform="translate({BUTTON_W / 2} 9) scale({k}) translate(-12 -9)" '
                  f'fill="none" stroke="{ink}" stroke-width="{STROKE / k:.3f}" '
                  f'stroke-linecap="butt" stroke-linejoin="miter"/>')
         parts.append(f'<g id="{state}-center" transform="translate(0 {oy})">{back}{glyph}</g>')
