@@ -8,7 +8,7 @@ Below it one quiet line (a message, else empty: no clock) and the password as li
 - Typing does not move the wheel; only the password blocks grow.
 - Wrong: the wheel stays still and the whole picture (grid, rivets, bolts, wheel, blocks, line) turns red for a moment, with the red message line.
 - Correct (password or finger): the wheel winds up a little to the left, turns half a revolution
-  and the bolts slide in (≈ 1 s), then the screen unlocks.
+  and the bolts go from the inside out (the dot nearest the wheel first, ≈ 1 s), then the screen unlocks.
 - Click / tap: the hint („Passwort tippen oder Finger auflegen“) – help only when asked for.
 - Bottom edge: keyboard layout (only with more than one), on-screen keyboard (only touch / tablet mode,
   and only if one is set up in System Settings → Keyboard → Virtual Keyboard).

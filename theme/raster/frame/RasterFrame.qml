@@ -59,6 +59,8 @@ Item {
     readonly property bool opening: doneStart >= 0
     /*! Door fittings: rivets, bolts (off for the login wallpaper if needed). */
     property bool fittings: true
+    /*! The wheel in the middle (off for the login wallpaper: the login form sits there). */
+    property bool wheel: true
     /*! 0 = bolts out (locked), 1 = bolts in. */
     property real boltsIn: 0
 
@@ -255,13 +257,14 @@ Item {
             const busy = new Set();
             const mark = (i, j) => busy.add(i * 4096 + j);
 
-            // bolts: 5 dots long, the in-part hides inside the door (dim), the out-part is lit
-            const k = Math.round(F.boltsIn * 5);
+            // bolts: 5 dots long; opening pulls them back from the inside out (the dot nearest
+            // the wheel goes first, the one at the edge last), following the wheel's motion
+            const k = 5 - Math.round(F.boltsIn * 5);
             for (const by of [F.cy - 12, F.cy + 12]) {
                 for (let j = by; j <= by + 1; j++) {
                     for (let i = 0; i < 5; i++) {
                         mark(i, j);
-                        if (i >= k) dot(i, j, F.mix(F.cLitNow, F.cBaseNow, .85), LR);
+                        if (i < k) dot(i, j, F.mix(F.cLitNow, F.cBaseNow, .85), LR);
                     }
                 }
             }
@@ -378,6 +381,7 @@ Item {
 
     Canvas {
         id: gear
+        visible: frame.wheel
         x: frame.gridX(frame.cx - frame.pad)
         y: frame.gridY(frame.cy - frame.pad)
         width: frame.gridX(2 * frame.pad + 1)
