@@ -9,12 +9,11 @@
 // The top left screen corner: the closer the pointer comes to it, the further the sidebar's
 // edge wanders in the icon, from the left (not to be seen, on the frame) to its place, with the
 // strip filled behind it; in the corner the icon is full and the bar opens. With the bar open
-// the other way round: the edge wanders back and in the corner the bar closes.
-// After that nothing happens until the pointer has left the corner's area. Reduced motion: only
-// the two end states. The panel window starts at the screen's corner, so the pointer's position
-// in it is its distance from the corner; this replaces a KWin screen edge, which would show
-// KDE's glow in the corner. While a window is dragged or a full-screen window is up, the panel
-// gets no pointer; in tablet mode raster-left stays closed.
+// the other way round. The panel has a margin (7 px left, 4 px top at 125 %) where the icon gets
+// no pointer, so the position comes from KWin: its script reports the pointer near the corner to
+// raster-left, which toggles the bar and publishes "approach" for this icon. No KWin screen
+// edge, so no glow. While a window is dragged or a full-screen window is up, nothing; in tablet
+// mode raster-left stays closed.
 //
 // Texts: English, German from the translation (po/de/plasma_applet_org.arndrath.rasterleft.po),
 // following System Settings → Region & Language.
@@ -51,6 +50,7 @@ PlasmoidItem {
         iface: "org.raster.Left"
     }
     readonly property bool open: bar.properties.open === true
+    readonly property real approach: Number(bar.properties.approach) || 0
 
     KCoreAddons.KUser { id: user }
 
@@ -75,15 +75,9 @@ PlasmoidItem {
             Layout.fillHeight: true
 
             // ---- the corner ----
-            readonly property real reach: 40                        // logical px around the corner
-            readonly property point origin: rep.mapToItem(null, 0, 0)   // where rep is in the panel window
-            property bool armed: true                               // false after a toggle, until the pointer leaves
-            readonly property real near: {
-                if (!mouse.containsMouse || !armed) return 0
-                const d = Math.hypot(mouse.mouseX - mouse.x0, mouse.mouseY - mouse.y0)
-                const p = Math.max(0, Math.min(1, (reach - d) / (reach - 1)))
-                return Kirigami.Units.longDuration > 1 ? p : 0     // reduced motion: end states only
-            }
+            // raster-left's "approach" (0..1, from the KWin script's pointer reports): how near
+            // the pointer is to the screen's top left corner. Reduced motion: end states only.
+            readonly property real near: Kirigami.Units.longDuration > 1 ? root.approach : 0
             // how much of the strip is filled, 0..1
             readonly property real fill: root.open ? 1 - near : near
 
@@ -98,7 +92,7 @@ PlasmoidItem {
                     id: glyph
                     anchors.verticalCenter: parent.verticalCenter
                     width: 20 * rep.px; height: 20 * rep.px
-                    readonly property color ink: mouse.overIcon ? root.topink : root.topmuted
+                    readonly property color ink: mouse.containsMouse ? root.topink : root.topmuted
 
                     component Bar: Rectangle {
                         property int dx; property int dy; property int dw; property int dh
@@ -127,24 +121,12 @@ PlasmoidItem {
                 }
             }
 
-            // From the panel window's corner (the screen's corner) to rep's right and bottom edge.
             MouseArea {
                 id: mouse
-                x: -rep.origin.x; y: -rep.origin.y
-                width: rep.width + rep.origin.x
-                height: rep.height + rep.origin.y
-                readonly property real x0: 0               // the corner, in this area
-                readonly property real y0: 0
-                readonly property bool overIcon: containsMouse && mouseX >= rep.origin.x && mouseY >= rep.origin.y
+                anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: overIcon ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: if (overIcon) root.toggleBar()
-                onPositionChanged: {
-                    const d = Math.hypot(mouseX - x0, mouseY - y0)
-                    if (!rep.armed) { if (d > rep.reach) rep.armed = true; return }
-                    if (mouseX < 1 && mouseY < 1) { rep.armed = false; root.toggleBar() }
-                }
-                onExited: rep.armed = true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.toggleBar()
             }
         }
     }

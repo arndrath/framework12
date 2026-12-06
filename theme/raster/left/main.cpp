@@ -20,6 +20,11 @@
 //     surfaceGeometry(iiii) where KWin put this surface (the ruler counts from the screen top)
 //     fullScreen(i)        a full-screen window is up on eDP-1: the ruler draws only black
 //     setRulers(b)         rulers on or off (Meta+R, also read from ~/.config/rasterrulersrc)
+//     corner(ii)           pointer near the top left corner of eDP-1 (offsets from it), -1: away
+//   property approach (double 0..1, with PropertiesChanged): how near the pointer is to the
+//   corner, for the panel icon. In the corner the bar toggles; then approach stays 0 until the
+//   pointer has gone away. Every corner() call is logged (journal, "raster-left corner:").
+//   Log off: QT_LOGGING_RULES="raster.left.corner=false"
 // The panel icon, the shortcut Meta+Backspace and the top left screen corner (KWin script) and
 // the gesture call toggle().
 
@@ -41,6 +46,8 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <LayerShellQt/Window>
+
+#include <QLoggingCategory>
 
 #include "ruler.h"
 
@@ -72,11 +79,14 @@ using LS = LayerShellQt::Window;
 
 } // namespace
 
+Q_LOGGING_CATEGORY(cornerLog, "raster.left.corner", QtInfoMsg)
+
 class Left : public QObject
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.raster.Left")
     Q_PROPERTY(bool open READ open NOTIFY openChanged SCRIPTABLE true)
+    Q_PROPERTY(double approach READ approach NOTIFY approachChanged SCRIPTABLE true)
     Q_PROPERTY(int barWidth READ barWidth CONSTANT)
     Q_PROPERTY(bool rulers READ rulers NOTIFY rulersChanged)          // the left ruler is shown
     Q_PROPERTY(qreal surfaceY READ surfaceY NOTIFY surfaceChanged)    // logical px from the screen top
@@ -161,6 +171,37 @@ public Q_SLOTS:
         Q_EMIT rulersChanged();
     }
 
+    double approach() const { return m_approach; }
+
+    Q_SCRIPTABLE void corner(int x, int y)
+    {
+        static constexpr double REACH = 40;           // keep in step with CORNER_REACH in the KWin script
+        double a = 0;
+        const char *what = "";
+        if (x < 0 || y < 0) {
+            m_cornerArmed = true;
+            what = "away";
+        } else {
+            const double fx = x / 256.0, fy = y / 256.0, d = std::hypot(fx, fy);
+            if (m_tablet) what = "tablet mode";
+            else if (!m_cornerArmed) what = "waits until the pointer leaves";
+            else if (fx < 1 && fy < 1) {               // the pointer stops at the screen's edge: 0,0
+                m_cornerArmed = false;
+                what = m_open ? "close" : "open";
+                setOpen(!m_open);
+            } else a = qBound(0.0, (REACH - d) / (REACH - 1), 1.0);
+            qCInfo(cornerLog, "raster-left corner: %.2f,%.2f d %.2f approach %.2f %s", fx, fy, d, a, what);
+        }
+        if (x < 0) qCInfo(cornerLog, "raster-left corner: away");
+        if (a == m_approach) return;
+        m_approach = a;
+        Q_EMIT approachChanged();
+        QDBusMessage m = QDBusMessage::createSignal(QLatin1String(PATH), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                    QStringLiteral("PropertiesChanged"));
+        m << QLatin1String(IFACE) << QVariantMap{{QStringLiteral("approach"), m_approach}} << QStringList();
+        QDBusConnection::sessionBus().send(m);
+    }
+
     Q_SCRIPTABLE void cursor(int x, int y)
     {
         QScreen *s = builtInScreen();
@@ -196,6 +237,7 @@ Q_SIGNALS:
     void rulersChanged();
     void surfaceChanged();
     void markChanged();
+    void approachChanged();
     void fullScreenChanged();
 
 private Q_SLOTS:
@@ -293,6 +335,8 @@ private:
     bool m_fullScreen = false;
     qreal m_surfaceY = 0;
     qreal m_markY = qQNaN();
+    double m_approach = 0;
+    bool m_cornerArmed = true;
     std::unique_ptr<QQuickView> m_view;
 };
 
