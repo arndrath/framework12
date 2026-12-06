@@ -27,9 +27,15 @@ Rectangle {
     readonly property color quieter: "#5a5a5a"
     readonly property color line: "#262626"     // topline
     readonly property int pad: 16
-    readonly property int rowHeight: 28
-    readonly property int subHeight: 24
-    readonly property string entryFont: "Glass TTY VT220"   // pixel font, sharp at 16 logical px (20 device px)
+    // Type scale: two sizes in the bar. Entries Glass TTY 16 px (its pixel grid is 20 per em:
+    // sharp at 20 device px = 16 logical px at 125 %), the label IBM Plex Mono 10 px capitals.
+    // Heights and gaps are multiples of 16 logical px.
+    readonly property int unit: 16
+    readonly property int rowHeight: 2 * unit
+    readonly property int subHeight: 2 * unit
+    readonly property int entrySize: 16
+    readonly property int labelSize: 10
+    readonly property string entryFont: "Glass TTY VT220"
     readonly property string labelFont: "IBM Plex Mono"
     readonly property int iconSize: 16
     readonly property real dpr: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
@@ -156,7 +162,7 @@ Rectangle {
     component Label: Text {
         color: root.quiet
         font.family: root.labelFont
-        font.pixelSize: 10
+        font.pixelSize: root.labelSize
         font.letterSpacing: 0.5
         font.capitalization: Font.AllUppercase
     }
@@ -209,11 +215,11 @@ Rectangle {
         }
         Text {
             id: word
-            anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0
-                      right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            anchors { left: glyph.right; leftMargin: glyph.visible ? root.unit : 0
+                      right: hintText.left; rightMargin: root.unit; verticalCenter: parent.verticalCenter }
             color: entry.hovered || entry.bright ? root.ink : root.quiet
             font.family: root.entryFont
-            font.pixelSize: entry.height < root.rowHeight ? 14 : 16
+            font.pixelSize: root.entrySize
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
         }
         Label {
@@ -227,9 +233,9 @@ Rectangle {
         // reserved place on the right: "+" or the pin
         Item {
             id: side
-            anchors { right: parent.right; rightMargin: root.pad - 4; verticalCenter: parent.verticalCenter }
-            width: entry.plus || entry.pinnable ? 20 : 0
-            height: 20
+            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+            width: entry.plus || entry.pinnable ? root.unit : 0
+            height: root.unit
             // "+": as large as the program icons (16 px = 20 device px at 125 %), strokes of one
             // device px like the icon top left; both arms cross on the middle pixel, so it is
             // symmetric. topmuted, topink on the + itself.
@@ -337,7 +343,7 @@ Rectangle {
                         text: modelData.text
                         color: area.containsMouse ? root.ink : root.quiet
                         font.family: root.entryFont
-                        font.pixelSize: 16
+                        font.pixelSize: root.entrySize
                     }
                     MouseArea {
                         id: area
@@ -426,7 +432,7 @@ Rectangle {
                                 id: sub
                                 required property var modelData
                                 height: root.subHeight
-                                indent: root.iconSize + 8
+                                indent: root.iconSize + root.unit    // sub text under the head's text
                                 text: root.shortTitle(modelData.title, modelData.appName)
                                 bright: modelData.active
                                 minimized: modelData.minimized
@@ -684,7 +690,7 @@ Rectangle {
     Item {
         id: footer
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: root.rowHeight + root.pad / 2
+        height: root.rowHeight
         Label {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
