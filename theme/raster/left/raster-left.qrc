@@ -3,5 +3,6 @@
         <file alias="Main.qml">qml/Main.qml</file>
         <file alias="Bar.qml">qml/Bar.qml</file>
         <file alias="Preview.qml">qml/Preview.qml</file>
+        <file alias="Stash.qml">qml/Stash.qml</file>
     </qresource>
 </RCC>

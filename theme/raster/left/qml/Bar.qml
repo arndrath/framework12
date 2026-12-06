@@ -8,6 +8,7 @@
 //             (drag it out of the bar, or right click), reorder (drag).
 //   Windows   all windows as layers, in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//   Stash     windows dragged here (the KWin script sees the drag) wait as cards (Stash.qml).
 //   preview   live previews of the hovered entry float right of the bar (Preview.qml).
 //
 // "rasterLeft" is the C++ object (main.cpp).
@@ -77,6 +78,9 @@ Rectangle {
     // windows after the visible ones; windows it has not reported yet go to the end.
     property var wins: []
     property var rankOf: ({})                    // window id -> place in wins
+    property var winById: ({})                   // every window, stashed ones too (for the stash)
+    readonly property var tasksModel: tasks
+    readonly property Item contentView: flick
 
     function refresh() {
         const R = TaskManager.AbstractTasksModel
@@ -91,6 +95,12 @@ Rectangle {
                         active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
                         w: g ? g.width : 16, h: g ? g.height : 10 })
         }
+        const byId = {}
+        for (const w of list) byId[w.id] = w
+        winById = byId
+        // stashed windows are cards in the stash, not layers
+        const stashed = stash.ids
+        for (let i = list.length - 1; i >= 0; --i) if (stashed[list[i].id]) list.splice(i, 1)
         const stack = rasterLeft.stack
         // Minimised windows keep their place in KWin's stack (minimising does not lower them),
         // but nothing of them is in front: they come after the visible ones, in stack order.
@@ -113,6 +123,11 @@ Rectangle {
         target: rasterLeft
         function onStackChanged() { root.refresh() }
     }
+    Connections {
+        target: stash
+        function onIdsChanged() { root.refresh() }
+    }
+    function openMenu(item, actions) { menu.openAt(item, actions) }
     Component.onCompleted: refresh()
 
     function windowsOf(app) { return wins.filter(w => w.app === app) }
@@ -560,6 +575,11 @@ Rectangle {
                     NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
             }
+
+            Item { width: 1; height: root.pad }
+
+            // 3. Stash (PR B): windows dragged here wait as cards (Stash.qml)
+            Stash { id: stash; bar: root }
         }
     }
 

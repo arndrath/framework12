@@ -34,3 +34,18 @@ msgstr "Zur Seitenleiste hinzufügen"
 
 msgid "Release to remove"
 msgstr "Loslassen zum Entfernen"
+
+msgid "Stash"
+msgstr "Ablage"
+
+msgid "Drag a window here"
+msgstr "Fenster hierher ziehen"
+
+msgid "Group"
+msgstr "Gruppe"
+
+msgid "Rename group"
+msgstr "Gruppe umbenennen"
+
+msgid "Ungroup"
+msgstr "Gruppe auflösen"
