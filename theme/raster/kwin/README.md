@@ -61,6 +61,18 @@ It also keeps free windows out of the ruler strips with the same rule as for the
 
 **6. Left bar** (script, Block 4). The left bar `raster-left` is recognised by its window class in the dock layer. The script registers **Meta+Backspace** (*Raster: Toggle Left Sidebar*), which calls `toggle` on `org.raster.Left` (D-Bus activation starts the program if needed). KWin's own *Window Restore* had this key; `../left/install.fish` takes it away and gives it back on `--remove`. While the bar is open, the top ruler is reported from the bar's left edge, so it runs on under the bar (see point 5). Since point 12 `raster-left` draws the left ruler in its own surface: closed, the surface is the ruler alone (14 px, it only holds the zone, no side); open, bar + ruler (a side, wider than 20 px). The script reports the top ruler from `raster-left`'s left edge, tells `raster-rulers` where `raster-left` ends (the corner), and tells `raster-left` where it is, the pointer, full screen and Meta+R. The top left screen corner is not a KWin screen edge (that would show KDE's glow there): within 120 px of eDP-1's corner the script sends the pointer to `raster-left` (`corner(x, y)`, offsets in 1/256 px; `-1, -1` once when it leaves, also while a window is dragged or resized or a full-screen window is up); `raster-left` toggles the bar in the corner and publishes how near the pointer is for the panel icon. The effect tells the two surfaces apart by width: the wide one slides so that its ruler starts or ends where the narrow one is; the narrow one vanishes at once when the bar opens and stays hidden while the bar slides out.
 
+**7. Layers** (script, Block 4, A2). The left bar lists the windows as layers in stacking order. What KWin 6.8.4 lets a script do here (checked before building):
+
+| What | How |
+| --- | --- |
+| read the order | `workspace.stackingOrder` (bottom first), `w.stackingOrder`, per-window signal `stackingOrderChanged` (there is no such signal on `workspace` in 6.8) |
+| any order | `workspace.raiseWindow(w)` from the bottom up: synchronous, focus unchanged |
+| lower one window | only the active one (`slotWindowLower`); not needed, raising covers it |
+| hold a window in place | `workspace.constrain(below, above)` / `unconstrain`: activating or raising a window does not take it past the constraint |
+| always in front | `w.keepAbove` |
+
+The script sends the order (window ids, front first) to `org.raster.Left` (`setStack`) on every change. A script cannot receive D-Bus calls, so the bar invokes the internal shortcut *Raster (internal): apply window order* (registered without a key) over kglobalaccel, and the script fetches the request with `stackRequest()`: a new order (raised from the bottom up), a window to activate (dragged to the very top), the pinned windows. A pinned window is held with `constrain` against every other window of its layer: those below it now stay below, those above stay above; new windows open above it. Pinned in front: `keepAbove`, set back when the pin goes. If `workspace.constrain` is missing, pins are only a place in the bar's list (plus `keepAbove` in front) and the script writes one journal line. The preview column goes right of `raster-left`, where `surfaceGeometry` says it is.
+
 ## Testing
 
 `tools/kwin-run.sh file.js name` loads a single script file. `console.warn()` goes to `journalctl --user`. The script has two config keys for testing (`kwinrc`, group `Script-raster`): `Debug=true` logs every step, and `OnlyClass=<window class>` limits the windows that make room to one class, so tests can use throw-away windows.

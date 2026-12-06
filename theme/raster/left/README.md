@@ -1,11 +1,20 @@
 # Raster · left bar
 
-The left bar of the Raster desktop (Block 4, PR A): tools and running programs, in the black frame on the left edge, below the top bar. Open, it reserves its width and free windows make room; closed, it is gone completely (no strip, no zone), like the sidebar in Claude.
+The left bar of the Raster desktop (Block 4, PR A and A2): your programs and all windows, in the black frame on the left edge, below the top bar. Open, it reserves its width and free windows make room; closed, it is gone completely (no strip, no zone), like the sidebar in Claude.
 
 - 280 px wide (start value, `[Bar] Width=` in `~/.config/rasterleftrc`), black, a fine `#262626` line at its right edge
-- at the top, without a label (like the top entries in Claude's sidebar): Files, Internet, Mail, Passwords, each with its program icon from the icon theme (YAMIS, read from the program's desktop file, drawn in the entry's text colour). A click switches to the program if it runs, otherwise starts it. Hint on hover: *switch* / *start*
-- **Windows** (label in IBM Plex Mono capitals, topmuted): every window (KDE's task model), title in Glass TTY, shortened in the middle so the end stays. Solid line on the left = active, dotted = minimised. The active line is one line for the whole list: when another window becomes active it glides there (same duration as Kirigami's long animations, OutCubic; it jumps with *Animation speed: Instant*, and appears in place when no window was active). Click: activate (or minimise if it is already active), middle click: close. Hint on hover: the program's name
-- **Live preview** of a window when the pointer rests on its entry (0.4 s), inside the bar, nothing floats. Previews exist only while the bar is open: closing it ends every PipeWire stream
+- **at the top**, without a label (like the top entries in Claude's sidebar): your programs, to start with Files, Internet, Mail, Passwords (Dolphin, Firefox, Thunderbird, Proton Pass), each with its program icon from the icon theme (YAMIS, read from the program's desktop file, drawn in the entry's text colour). The four defaults are named by their job (translated), any other program by its own name.
+  - its open windows as indented rows under it (title shortened in the middle), 20 px high and one step (16 px) further in than the program's name, topmuted (hover/active topink); 8 px between program groups, none inside one; click: that window to the front
+  - click on the program: its window in front comes to the front, or the program starts if it has none
+  - **+** on hover (its place is always kept, nothing moves), the icon theme's *list-add* (YAMIS), 16 px like the program icons and coloured like them, topmuted, topink on the + itself: a new window. The desktop file's *new-window* action if it has one (Firefox), otherwise the program is started again (Dolphin opens a new window; Thunderbird and Proton Pass allow only one window and just come to the front)
+  - **your own list:** right click on a window under *Windows* → *Add to sidebar*; drop a program from the application menu, KRunner or a `.desktop` file from Dolphin onto the top part (a line shows where it goes); drag an entry within the top part to reorder; drag it out of the bar (to the right) or right click → *Remove from sidebar* to remove it. Saved in `~/.config/rasterleftrc` (`[Tools] Apps=`), kept across logins
+- **Windows** (label in IBM Plex Mono capitals, topmuted): every window as a layer, like the layers in Figma or Krita, in **stacking order**, front at the top. Minimised windows (dotted line) come after the visible ones: KWin keeps them where they were in the stack, but nothing of them is in front. The rows glide on the y axis when the order changes (the active window rises to the top); they jump with *Animation speed: Instant*
+  - solid line on the left = active. When another window becomes active, the line glides to it while that row rises: it catches the row on its way
+  - **drag** a row to restack the windows. Dragged to the very top, the window becomes active; anywhere else the focus stays
+  - **pin**, drawn here from whole device pixels (a push pin): not pinned, an outline that shows only while the row is hovered, topquiet, and topink on the pin itself; pinned, filled, topink and always there. A click shows the new state at once and keeps it until the pointer leaves the pin (KWin's answer comes a moment later); no hover outline that would show the old state. No colour beyond the greys. The layer keeps its place in the list and in the stack. Other windows that become active rise only up to just under it, not past it. Pinned in front = *keep above*. Pinned rows cannot be dragged; pins end with their window or the session
+  - each row is only the window's title, no program name, no second line; a program's name at the end of the title is cut off ("Downloads — Dolphin" → "Downloads"; separators — – -), and if nothing is left the program's name is shown
+  - click: activate (or minimise if it is already active), middle click: close, right click: *Add to sidebar*
+- **live previews** float right of the bar when the pointer rests on an entry (0.4 s): a column, one under the other, flush with the bar's edge, starting at the row's height: on its height it covers the left ruler. Shown in place (no slide). Only the pictures: no margin, no line, no shadow, no corners; each picture fills its cell (cut at the edges if the stream's size differs a little from the window's). Hover as everywhere: only the text turns bright, the row stays black; the ruler always stays black; the bar's edge line runs through. A program shows all its windows, a window row only its own. Streams run only while the column is shown
 - slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*. Toggled again while it is still sliding, it turns round where it is and glides on to the new end, with the windows and the left ruler (see `../kwin/README.md`, point 2)
 - **left ruler** (point 12): drawn by `raster-left` itself, in the same surface as the bar, so it is fixed to it. Closed, the surface is only 14 px wide: the ruler at the screen edge with the corner top left; open, it is bar + ruler at the bar's right edge, and the zone is their width. Same scale, colours and device pixels as the top ruler (`ruler.h`); the pointer mark comes from the KWin script, like for `raster-rulers`. Meta+R switches it with the top ruler; then closed = no surface. In tablet mode it goes with the bar
 - **top left screen corner** (points 14, 18): the panel icon follows the pointer as it nears the corner (within 120 px to open; to close only within 40 px, so the pointer on the first entries does not start it): the sidebar's edge in the icon wanders from the frame's left side (not to be seen) to its place, the strip filled behind it; in the last 2 px before the corner the icon is full and the bar opens. Open, the other way round, and there it closes. After a toggle the approach starts again from where the pointer turns back (the farthest it has been since, at most the reach): going away the icon stays as it is, coming back it fills evenly from there to the corner, without a jump. Toggling again needs the pointer to have been at least 8 px away. Reduced motion (*Animation speed: Instant*): only the two end states. The panel has a margin (7 px left, 4 px top; the icon's item starts at 7,4 logical = 8.75,5 device px), where the icon gets no pointer; so the KWin script reports the pointer near the corner to raster-left (`corner(x, y)`), which toggles the bar and publishes `approach` (0..1, with PropertiesChanged) for the icon. No KWin screen edge, no glow. Not while a window is dragged or resized or a full-screen window is up, not in tablet mode.
@@ -29,7 +38,7 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 
 | File | What |
 | --- | --- |
-| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt |
+| `main.cpp`, `ruler.h`, `qml/Main.qml`, `qml/Bar.qml`, `qml/Preview.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt, KF6 I18n, Config, CoreAddons |
 | `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
 | `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
 | `plasmoid/org.arndrath.rasterleft/` | panel icon and name |
@@ -46,6 +55,12 @@ busctl --user get-property org.raster.Left /left org.raster.Left open
 
 Window list and previews come from the same QML modules as Plasma's task manager: `org.kde.taskmanager` (`TasksModel` over `org_kde_plasma_window_management`, `ScreencastingRequest` over `zkde_screencast_unstable_v1`) and `org.kde.pipewire` (`PipeWireSourceItem`, DMA-BUF). KWin 6.8.4 does not restrict these interfaces for ordinary programs (test in Block 4, step 0); the desktop file still asks for exactly these two with `X-KDE-Wayland-Interfaces`, in case KWin checks them again later. Nothing else (no `fake_input`, no `keystate`).
 
+**Layers and the stack.** The task model has no stacking order, so the KWin script sends it: on every change it calls `setStack` with the window ids (KWin's `internalId`, the same uuid the task model knows) front first. The bar asks for it once when it starts. Changes go the other way through a detour, because a KWin script cannot receive D-Bus calls: the bar keeps the request (order, window to activate, pins), invokes the script's internal shortcut *Raster (internal): apply window order* (no key) over kglobalaccel, and the script fetches the request with `stackRequest` and applies it: it raises the windows from the bottom up, holds pinned windows with `workspace.constrain`, and sets *keep above* for a pin in front. Without `workspace.constrain` (a later KWin may drop it) a pin is only a place in the list, the one in front still gets *keep above*, and the script writes one line to the journal. See `../kwin/README.md`, point 7.
+
+**Previews** float in a second layer-shell surface (overlay layer, no zone, clicks go through), placed at the bar's edge, over the left ruler: the script reports where KWin put the surface (`surfaceGeometry`); a surface that respects zones could not be placed flush with it.
+
+**Drops** of programs use ordinary Wayland drag and drop into the bar's surface (a `DropArea`): file URLs of `.desktop` files and the `applications:` URLs of Plasma's launchers.
+
 The panel icon reads the property `open` with `org.kde.plasma.workspace.dbus` and follows `PropertiesChanged`: no polling. A click runs `busctl`, like *Raster Search*.
 
 Why not a plasmoid in a left panel: a Plasma panel cannot vanish completely without jumping (auto-hide leaves an edge to reveal it and does not reserve space while shown), and the left ruler would have to stack next to it. A layer-shell surface can do both.
@@ -55,7 +70,7 @@ Why not a plasmoid in a left panel: a Plasma panel cannot vanish completely with
 Fedora packages (sudo, once):
 
 ```fish
-sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel kf6-ki18n-devel gettext
+sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel kf6-ki18n-devel kf6-kconfig-devel kf6-kcoreaddons-devel gettext
 ```
 
 At run time it uses the QML modules of Plasma (`org.kde.taskmanager`, `org.kde.pipewire`, Kirigami), which a Plasma desktop already has. Nothing from GNOME. The binary is built locally and never committed (`build/` is in `.gitignore`).
@@ -97,21 +112,28 @@ Backups are made once, before the first change, and never overwritten.
 
 ## Settings
 
-`~/.config/rasterleftrc` (optional, read at start; `fish install.fish --restart` after a change):
+`~/.config/rasterleftrc` (optional; the bar writes `[Tools]` itself; `fish install.fish --restart` after changing it by hand):
 
 ```ini
 [Bar]
 Width=280
 
 [Tools]
-List=Files=org.kde.dolphin, Internet=org.mozilla.firefox, Mail=net.thunderbird.Thunderbird, Passwords=proton-pass
+Apps=org.kde.dolphin, org.mozilla.firefox, net.thunderbird.Thunderbird, proton-pass
 ```
 
-A tool is `Label=desktop file id` (the file name in `/usr/share/applications` without `.desktop`). Without `[Tools]` the labels are translated; labels written here are shown as they are.
+`Apps` is the list of desktop file ids (the file name in `/usr/share/applications` without `.desktop`), top first. A program that is no longer installed is hidden but stays in the list.
 
 ## Debugging
 
-`fish install.fish --stop`, then `RASTER_LEFT_DEBUG=1 QT_FORCE_STDERR_LOGGING=1 ~/.local/share/raster/bin/raster-left --open` (`--open`: start open). `RASTER_LEFT_PREVIEW_TEST=1` shows the live preview of every window at once (for load tests). Then `fish install.fish --restart`.
+`fish install.fish --stop`, then `RASTER_LEFT_DEBUG=1 QT_FORCE_STDERR_LOGGING=1 ~/.local/share/raster/bin/raster-left --open` (`--open`: start open). `RASTER_LEFT_PREVIEW_TEST=n` shows the previews of the first n windows without hovering (look, load).
+
+Order and pins can also be set over D-Bus (window ids are KWin's `internalId`, as `setStack` gets them from the script):
+
+```fish
+busctl --user call org.raster.Left /left org.raster.Left requestOrder ass 3 '{id-front}' '{id}' '{id-back}' ''   # last: id to activate, or ''
+busctl --user call org.raster.Left /left org.raster.Left setPinned sb '{id}' true
+``` Then `fish install.fish --restart`.
 
 After a larger Qt update the binary may not start (`version Qt_6.x not found`): update the -devel packages to the same version as Qt and run `fish install.fish --rebuild`, as for the rulers.
 
@@ -134,4 +156,16 @@ On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36
 - point 18: first attempt (hover in the panel) did not work by hand: the panel's margin; now over KWin. `corner` over D-Bus: 20,10 → approach 0.45, 5,2.5 → 0.88, icon at those stages (screenshots); 0,0 opens, again 0,0 waits, after -1,-1 then 0,0 closes (log, removed after the test by hand: point 25)
 - point 19: left ruler numbers drawn 1:1 into whole device pixels (18 px wide at 125 %, no scaling): 4× zoom next to the top ruler, same glyphs
 
-Not tested: reaching the corner and hovering the icon (no pointer input from the session), pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.
+
+A2 (layers, own programs, previews), same laptop, Firefox, Dolphin, Proton Pass and a minimised Thunderbird:
+
+- top part: each program with its window as an indented row; *Windows* in KWin's order with the minimised Thunderbird last and dotted (KWin keeps it at the top of its stack)
+- over D-Bus (`requestOrder`, `setPinned`), read back from KWin: order Dolphin > Proton Pass > Firefox applied, focus kept; Proton Pass pinned in the middle, then Firefox activated: Firefox stays under Proton Pass, pin icon shown; Firefox pinned in front: *keep above*, gone again on unpin; Proton Pass "dragged to the top": front and active; old order restored
+- previews (`RASTER_LEFT_PREVIEW_TEST=3`): column flush at the bar's edge (x 280), one under the other, line around it, over the left ruler (before point 12; now right of the bar's own ruler)
+- points 25–28: corner over D-Bus (60,60 → 0.30, 100,0 → 0.17, 1,1 toggles, 1.5,0 waits, after leaving toggles; no log lines); before/after screenshot of the program groups; test build with every program row hovered: "+" next to "NEW" (Plex Mono, topquiet); previews of two windows without margin or bars, flush at x 350 device px
+- points 21–24: titles "Downloads", "Quick Settings", "Proton Pass"; "+" 19 device px, 1 px strokes; pin set over D-Bus: filled, sharp
+- points 15–17: screenshot with a pinned layer (filled pin), and one from a build with every row counted as hovered (not committed): "+" 16 px with 2 device px strokes, pins as topquiet outlines; rows show the title only
+
+Not tested by hand (no way to drive the pointer from here): dragging rows and programs, the right-click menu, "+" (would open windows while you work), dropping from the application menu or KRunner (Wayland drag and drop into the bar should work; whether KRunner offers its results as a drag I could not check), hovering for the previews, CPU load with previews.
+
+Not tested (PR A): reaching the corner and hovering the icon (no pointer input from the session), pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.

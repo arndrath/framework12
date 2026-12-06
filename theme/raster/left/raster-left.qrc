@@ -2,5 +2,6 @@
     <qresource prefix="/raster-left">
         <file alias="Main.qml">qml/Main.qml</file>
         <file alias="Bar.qml">qml/Bar.qml</file>
+        <file alias="Preview.qml">qml/Preview.qml</file>
     </qresource>
 </RCC>
