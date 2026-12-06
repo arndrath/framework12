@@ -12,7 +12,9 @@
 //
 // "rasterLeft" is the C++ object (main.cpp).
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls as QQC
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.taskmanager as TaskManager
 
@@ -31,6 +33,7 @@ Rectangle {
     readonly property string entryFont: "Glass TTY VT220"   // pixel font, sharp at 16 logical px (20 device px)
     readonly property string labelFont: "IBM Plex Mono"
     readonly property int iconSize: 16
+    readonly property real dpr: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
 
     // Reduced motion: Kirigami's durations follow the global animation speed (0 at "Instant").
     readonly property int slideDuration: Kirigami.Units.longDuration
@@ -165,6 +168,8 @@ Rectangle {
         property bool pinnable: false            // pin on hover (layers)
         property bool pinned: false
         readonly property bool hovered: mouse.containsMouse
+        // the row or one of its buttons (they take the hover from the row's own mouse area)
+        readonly property bool rowHovered: mouse.containsMouse || plusMouse.containsMouse || pinMouse.containsMouse
         property alias mouseArea: mouse
         signal clicked(int button)
         signal plusClicked()
@@ -216,23 +221,59 @@ Rectangle {
             anchors { right: parent.right; rightMargin: root.pad - 4; verticalCenter: parent.verticalCenter }
             width: entry.plus || entry.pinnable ? 20 : 0
             height: 20
-            Text {
+            // "+": as large as the program icons (16 px), strokes 1.5 px (2 device px at
+            // 125 %, snapped so they stay sharp). topmuted, topink on hover.
+            Item {
                 visible: entry.plus
                 anchors.centerIn: parent
-                text: "+"
-                color: plusMouse.containsMouse ? root.ink : root.quiet
-                opacity: entry.hovered || plusMouse.containsMouse ? 1 : 0
-                font.family: root.entryFont
-                font.pixelSize: 16
+                width: root.iconSize; height: root.iconSize
+                opacity: entry.rowHovered ? 1 : 0
+                readonly property real px: 1 / root.dpr
+                readonly property real stroke: Math.max(1, Math.round(1.5 * root.dpr)) * px
+                readonly property color ink: plusMouse.containsMouse ? root.ink : root.quiet
+                Rectangle { x: 0; width: parent.width; height: parent.stroke; y: Math.round((parent.height - parent.stroke) / 2 * root.dpr) * parent.px; color: parent.ink; antialiasing: false }
+                Rectangle { y: 0; height: parent.height; width: parent.stroke; x: Math.round((parent.width - parent.stroke) / 2 * root.dpr) * parent.px; color: parent.ink; antialiasing: false }
             }
-            Kirigami.Icon {
+            // Pin. Not pinned: only while the row is hovered, topquiet; on the pin itself topink.
+            // Pinned: filled, topink, always there; on the pin itself only its outline (a click
+            // takes it off).
+            Shape {
+                id: pinShape
                 visible: entry.pinnable
                 anchors.centerIn: parent
                 width: 14; height: 14
-                source: "window-pin"
-                isMask: true
-                color: entry.pinned || pinMouse.containsMouse ? root.ink : root.quiet
-                opacity: entry.pinned || entry.hovered || pinMouse.containsMouse ? 1 : 0
+                preferredRendererType: Shape.CurveRenderer
+                opacity: entry.pinned || entry.rowHovered ? 1 : 0
+                readonly property bool filled: entry.pinned && !pinMouse.containsMouse
+                readonly property color ink: entry.pinned || pinMouse.containsMouse ? root.ink : root.quieter
+                ShapePath {
+                    strokeColor: pinShape.ink
+                    strokeWidth: 1
+                    fillColor: pinShape.filled ? pinShape.ink : "transparent"
+                    joinStyle: ShapePath.MiterJoin
+                    capStyle: ShapePath.FlatCap
+                    // head, collar and body of a push pin
+                    startX: 4.5; startY: 1.5
+                    PathLine { x: 9.5; y: 1.5 }
+                    PathLine { x: 9.5; y: 2.5 }
+                    PathLine { x: 8.5; y: 2.5 }
+                    PathLine { x: 8.5; y: 6.5 }
+                    PathLine { x: 10.5; y: 8.5 }
+                    PathLine { x: 10.5; y: 9.5 }
+                    PathLine { x: 3.5; y: 9.5 }
+                    PathLine { x: 3.5; y: 8.5 }
+                    PathLine { x: 5.5; y: 6.5 }
+                    PathLine { x: 5.5; y: 2.5 }
+                    PathLine { x: 4.5; y: 2.5 }
+                    PathLine { x: 4.5; y: 1.5 }
+                }
+                ShapePath {                          // the needle
+                    strokeColor: pinShape.ink
+                    strokeWidth: 1
+                    fillColor: "transparent"
+                    startX: 7; startY: 9.5
+                    PathLine { x: 7; y: 13.5 }
+                }
             }
         }
         MouseArea {
@@ -450,7 +491,6 @@ Rectangle {
                         Entry {
                             id: row
                             text: layer.model.display
-                            hint: layer.model.AppName || ""
                             bright: layer.isActive
                             minimized: layer.model.IsMinimized === true
                             pinnable: true
