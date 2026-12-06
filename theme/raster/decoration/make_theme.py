@@ -28,7 +28,10 @@ SHADOW = {"decoration": 0.20, "decoration-inactive": 0.11}
 FILL = 4                 # paper part of each corner / edge element
 
 BUTTON_W, BUTTON_H = 24, 18
-STROKE = 1.2
+STROKE = 1.0
+# sized like macOS: a small circle (14 px in the 28 px title bar) with a glyph about half its size
+CIRCLE_R = 7
+GLYPH_SCALE = {"minimize": 0.8, "maximize": 0.8, "restore": 0.8, "close": 0.62}
 
 RC = f"""[General]
 ActiveTextColor=17,17,17
@@ -182,8 +185,11 @@ def button_svg(kind):
         # the invisible full-size rect fixes the element's bounds, so every state has the same size
         back = f'<rect x="0" y="0" width="{BUTTON_W}" height="{BUTTON_H}" fill="#000" fill-opacity="0"/>'
         if bg:
-            back += f'<circle cx="{BUTTON_W / 2}" cy="{BUTTON_H / 2}" r="{BUTTON_H / 2}" fill="{bg}"/>'
-        glyph = (f'<path d="{GLYPHS[kind]}" fill="none" stroke="{ink}" stroke-width="{STROKE}" '
+            back += f'<circle cx="{BUTTON_W / 2}" cy="{BUTTON_H / 2}" r="{CIRCLE_R}" fill="{bg}"/>'
+        # scaled about the centre (12,9); the stroke keeps its width
+        k = GLYPH_SCALE[kind]
+        glyph = (f'<path d="{GLYPHS[kind]}" transform="translate(12 9) scale({k}) translate(-12 -9)" '
+                 f'fill="none" stroke="{ink}" stroke-width="{STROKE / k:.3f}" '
                  f'stroke-linecap="butt" stroke-linejoin="miter"/>')
         parts.append(f'<g id="{state}-center" transform="translate(0 {oy})">{back}{glyph}</g>')
     h = len(states) * (BUTTON_H + 4)
