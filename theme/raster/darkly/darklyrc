@@ -1,0 +1,6 @@
+[Common]
+CornerRadius=0
+
+[Style]
+TabBarAltStyle=true
+TabDrawHighlight=false
