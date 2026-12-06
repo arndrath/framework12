@@ -12,8 +12,10 @@
 #
 # Touches:
 #   /usr/share/plymouth/themes/raster/       (the theme)
-#   plymouth default theme via plymouth-set-default-theme (writes /etc/plymouth/plymouthd.conf)
-#   the initramfs (rebuilt by plymouth-set-default-theme -R)
+#   /etc/plymouth/plymouthd.conf             (Theme=raster, UseSimpledrm=0, UseSimpledrmNoLuks=0)
+#   /etc/systemd/system/plymouth-quit.service.d/raster-retain-splash.conf
+#                                            (plymouth quit --retain-splash: no black before login)
+#   the initramfs (rebuilt with dracut -f)
 #   ~/.local/state/raster/plymouth-previous  (the theme to go back to)
 #
 # Images: raster/ holds frames for 1920 × 1200 at 125 % (the Framework 12 panel). For another
@@ -54,6 +56,35 @@ function frames_dir
     echo $tmp
 end
 
+set conf /etc/plymouth/plymouthd.conf
+set quit_dropin /etc/systemd/system/plymouth-quit.service.d/raster-retain-splash.conf
+
+function handover_on
+    # 1. Wait for the real graphics driver (xe) instead of starting on simpledrm: otherwise
+    #    the screen goes black for a moment when xe takes over and the gear starts again.
+    #    (Fedora uses simpledrm when the disk is not encrypted: UseSimpledrmNoLuks=1.)
+    handover_off_conf
+    sudo sed -i '/^\[Daemon\]/a UseSimpledrm=0\nUseSimpledrmNoLuks=0' $conf
+    # 2. Keep the last frame on screen until the login screen takes over, instead of black.
+    sudo mkdir -p (dirname $quit_dropin)
+    printf '%s\n' '# Raster Plymouth (theme/raster/plymouth/install.fish)' \
+        '[Service]' 'ExecStart=' 'ExecStart=-/usr/bin/plymouth quit --retain-splash' \
+        | sudo tee $quit_dropin >/dev/null
+    sudo systemctl daemon-reload
+    echo "handover: no simpledrm, splash kept until the login screen"
+end
+
+function handover_off_conf
+    sudo sed -i '/^UseSimpledrm=0$/d; /^UseSimpledrmNoLuks=0$/d' $conf
+end
+
+function handover_off
+    handover_off_conf
+    sudo rm -f $quit_dropin
+    sudo rmdir (dirname $quit_dropin) 2>/dev/null
+    sudo systemctl daemon-reload
+end
+
 function install_theme
     need_script_plugin
     set src (frames_dir)
@@ -72,8 +103,10 @@ switch "$argv[1]"
             echo $cur > $prev_file
             echo "previous theme: $cur (saved in $prev_file)"
         end
-        echo "setting raster as default and rebuilding the initramfs (takes a minute) …"
-        sudo plymouth-set-default-theme -R raster; or exit 1
+        sudo plymouth-set-default-theme raster; or exit 1
+        handover_on
+        echo "rebuilding the initramfs (takes a minute) …"
+        sudo dracut -f; or exit 1
         echo "done: visible from the next boot on"
     case --test
         install_theme
@@ -93,6 +126,7 @@ switch "$argv[1]"
         set prev bgrt
         test -f $prev_file; and set prev (cat $prev_file)
         echo "back to $prev, rebuilding the initramfs …"
+        handover_off
         sudo plymouth-set-default-theme -R $prev; or exit 1
         sudo rm -rf $dest
         rm -f $prev_file
