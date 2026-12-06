@@ -66,7 +66,12 @@ function isRightSide(w) {
 
 const NARROW = 20;                 // raster-left this narrow (or less) is the ruler alone
 
-function isRasterLeft(w) { return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left" && !!w.screen; }
+// raster-left's own surfaces start at the screen's left edge; its preview column (right of the
+// bar) is not one of them: it appears in place, without a slide.
+function isRasterLeft(w) {
+    return !!w && !w.hasDecoration && w.windowClass.split(" ")[0] === "raster-left" && !!w.screen
+        && Math.abs(w.x - w.screen.geometry.x) < 1;
+}
 function isLeftBar(w) { return isRasterLeft(w) && w.width > NARROW; }
 function isLeftRuler(w) { return isRasterLeft(w) && w.width <= NARROW; }
 

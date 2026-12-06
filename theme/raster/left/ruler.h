@@ -35,6 +35,9 @@ class RulerItem : public QQuickItem
     Q_PROPERTY(qreal mark READ mark WRITE setMark NOTIFY changed)
     // Only black (a full-screen window is up): like raster-rulers, which hides its face then.
     Q_PROPERTY(bool blank READ blank WRITE setBlank NOTIFY changed)
+    // A light section (paper) from..to, logical px in this item: where the preview column is.
+    Q_PROPERTY(qreal paperFrom READ paperFrom WRITE setPaperFrom NOTIFY changed)
+    Q_PROPERTY(qreal paperTo READ paperTo WRITE setPaperTo NOTIFY changed)
     // Width in logical px that covers whole device pixels (set the item's width to it).
     Q_PROPERTY(qreal deviceWidth READ deviceWidth NOTIFY changed)
 
@@ -62,6 +65,10 @@ public:
     }
     bool blank() const { return m_blank; }
     void setBlank(bool on) { if (on != m_blank) { m_blank = on; update(); Q_EMIT changed(); } }
+    qreal paperFrom() const { return m_paperFrom; }
+    void setPaperFrom(qreal y) { if (y != m_paperFrom) { m_paperFrom = y; update(); Q_EMIT changed(); } }
+    qreal paperTo() const { return m_paperTo; }
+    void setPaperTo(qreal y) { if (y != m_paperTo) { m_paperTo = y; update(); Q_EMIT changed(); } }
     qreal deviceWidth() const { const qreal dpr = ratio(); return std::ceil(THICKNESS * dpr) / dpr; }
 
 protected:
@@ -77,13 +84,23 @@ protected:
         if (!window() || width() <= 0 || height() <= 0) { delete node; return nullptr; }
         const qreal dpr = ratio();
         const QSize dev(std::ceil(THICKNESS * dpr), std::ceil(height() * dpr));
-        if (m_cache.size() != dev || m_cacheDpr != dpr) rebuild(dev, dpr);
+        if (m_cache.size() != dev || m_cacheDpr != dpr) {
+            m_cache = draw(dev, dpr, DARK);
+            m_paper = draw(dev, dpr, PAPER);
+            m_cacheDpr = dpr;
+        }
 
         QImage img = m_cache;
-        if (m_blank) img.fill(Qt::black);
-        else if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height()) {
+        if (m_blank) { img.fill(Qt::black); }
+        else {
+            // the paper section: rows of the light drawing, no blend at its ends
+            const int from = qBound(0, qRound(m_paperFrom * dpr), dev.height());
+            const int to = qBound(0, qRound(m_paperTo * dpr), dev.height());
+            const bool onPaper = m_markDevice >= from && m_markDevice < to;
             QPainter p(&img);
-            p.fillRect(0, m_markDevice, dev.width(), 1, QColor(0xf2, 0xf2, 0xf2));   // topink
+            if (to > from) p.drawImage(QPoint(0, from), m_paper, QRect(0, from, dev.width(), to - from));
+            if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height())
+                p.fillRect(0, m_markDevice, dev.width(), 1, onPaper ? PAPER.mark : DARK.mark);
         }
         if (!node) {
             node = new QSGSimpleTextureNode;
@@ -110,21 +127,24 @@ private:
     }
     int corner(qreal dpr) const { return qRound(THICKNESS * dpr); }
 
+    struct Colours { QColor ground, tick, number, mark; };
+    static inline const Colours DARK { Qt::black, QColor(0x26, 0x26, 0x26), QColor(0x5a, 0x5a, 0x5a), QColor(0xf2, 0xf2, 0xf2) };
+    static inline const Colours PAPER { QColor(0xf4, 0xf4, 0xf2), QColor(0xdc, 0xdc, 0xdc), QColor(0x66, 0x66, 0x66), QColor(0x11, 0x11, 0x11) };
+
     static int tickLength(int l) { return l % 100 == 0 ? 9 : l % 50 == 0 ? 6 : 3; }
 
     // The same drawing as raster-rulers' left face had (theme/raster/rulers, Face::rebuild).
-    void rebuild(const QSize &dev, qreal dpr)
+    QImage draw(const QSize &dev, qreal dpr, const Colours &c) const
     {
-        m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(Qt::black);
-        m_cacheDpr = dpr;
+        QImage img(dev, QImage::Format_RGB32);
+        img.fill(c.ground);
 
-        QPainter p(&m_cache);
+        QPainter p(&img);
         QFont font(QStringLiteral("IBM Plex Mono"));
         font.setPixelSize(qRound(7.0 * 96 / 72 * dpr));     // 7 pt
         font.setHintingPreference(QFont::PreferNoHinting);
         p.setFont(font);
-        p.setPen(QColor(0x5a, 0x5a, 0x5a));                 // topquiet
+        p.setPen(c.number);
         const QFontMetrics fm(font);
 
         const int gap = qRound(2 * dpr);                     // number <-> long tick
@@ -135,7 +155,7 @@ private:
         for (int l = (first + 9) / 10 * 10; l < origin + dev.height(); l += 10) {
             const int at = l - origin;
             const int len = qRound(tickLength(l) * dpr);
-            p.fillRect(dev.width() - len, at, len, 1, QColor(0x26, 0x26, 0x26));   // topline
+            p.fillRect(dev.width() - len, at, len, 1, c.tick);
             if (l % 100) continue;
             const QString text = QString::number(l);
             p.save();                                        // reads upwards, ends at the tick
@@ -144,12 +164,14 @@ private:
             p.drawText(0, 0, text);
             p.restore();
         }
+        return img;
     }
 
     qreal m_origin = 0;
     qreal m_mark = NAN;
     int m_markDevice = INT_MIN;
     bool m_blank = false;
-    QImage m_cache;
+    qreal m_paperFrom = 0, m_paperTo = 0;
+    QImage m_cache, m_paper;
     qreal m_cacheDpr = 0;
 };

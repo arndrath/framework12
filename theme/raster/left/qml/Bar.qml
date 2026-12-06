@@ -14,7 +14,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls as QQC
-import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.taskmanager as TaskManager
 
@@ -27,6 +26,10 @@ Rectangle {
     readonly property color quiet: "#8a8a8a"     // topmuted
     readonly property color quieter: "#5a5a5a"
     readonly property color line: "#262626"     // topline
+    // the hovered row with a preview is paper, like the column beside it
+    readonly property color paper: "#f4f4f2"
+    readonly property color paperInk: "#111111"
+    readonly property color paperQuiet: "#666666"
     readonly property int pad: 16
     readonly property int rowHeight: 28
     readonly property int subHeight: 24
@@ -45,6 +48,24 @@ Rectangle {
         width: 1
         color: root.line
         z: 10
+    }
+    // ...not beside the paper row: there row, ruler and preview are one sheet
+    property Item sheetRow: null
+    Rectangle {
+        visible: root.sheetRow !== null
+        z: 11
+        x: root.width - 1; width: 1
+        y: root.sheetRow ? root.sheetRow.mapToItem(root, 0, 0).y : 0
+        height: root.sheetRow ? root.sheetRow.height : 0
+        color: root.paper
+    }
+
+    // A window's title without the program's name at its end ("Downloads — Dolphin" ->
+    // "Downloads"; separators — – -). If nothing is left: the program's name.
+    function shortTitle(title, appName) {
+        const m = /^(.*\S)\s+[\u2014\u2013-]\s+[^\u2014\u2013]*$/.exec(title || "")
+        const t = m ? m[1].trim() : (title || "").trim()
+        return t || appName || title || ""
     }
 
     // ---- windows ------------------------------------------------------------------------------
@@ -167,7 +188,13 @@ Rectangle {
         property bool plus: false                // "+" on hover (programs at the top)
         property bool pinnable: false            // pin on hover (layers)
         property bool pinned: false
+        property bool previewable: false          // has windows to preview: paper on hover
         readonly property bool hovered: mouse.containsMouse
+        readonly property bool paper: previewable && rowHovered
+        onPaperChanged: if (paper) root.sheetRow = entry; else if (root.sheetRow === entry) root.sheetRow = null
+        Component.onDestruction: if (root.sheetRow === entry) root.sheetRow = null
+        readonly property color inkHere: paper ? root.paperInk : root.ink
+        readonly property color quietHere: paper ? root.paperQuiet : root.quiet
         // the row or one of its buttons (they take the hover from the row's own mouse area)
         readonly property bool rowHovered: mouse.containsMouse || plusMouse.containsMouse || pinMouse.containsMouse
         property alias mouseArea: mouse
@@ -177,6 +204,11 @@ Rectangle {
         width: parent ? parent.width : 0
         height: root.rowHeight
 
+        Rectangle {                              // paper; no corners, no shadow
+            anchors.fill: parent
+            visible: entry.paper
+            color: root.paper
+        }
         // dotted = there but not visible (minimised)
         Column {
             visible: entry.minimized
@@ -184,7 +216,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
                 model: Math.floor(entry.height / 4)
-                Rectangle { width: 2; height: 2; color: root.quiet }
+                Rectangle { width: 2; height: 2; color: entry.quietHere }
             }
         }
         Kirigami.Icon {
@@ -202,7 +234,7 @@ Rectangle {
             id: word
             anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0
                       right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            color: entry.hovered || entry.bright ? root.ink : root.quiet
+            color: entry.paper ? root.paperInk : entry.hovered || entry.bright ? root.ink : root.quiet
             font.family: root.entryFont
             font.pixelSize: entry.height < root.rowHeight ? 14 : 16
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
@@ -221,58 +253,65 @@ Rectangle {
             anchors { right: parent.right; rightMargin: root.pad - 4; verticalCenter: parent.verticalCenter }
             width: entry.plus || entry.pinnable ? 20 : 0
             height: 20
-            // "+": as large as the program icons (16 px), strokes 1.5 px (2 device px at
-            // 125 %, snapped so they stay sharp). topmuted, topink on hover.
+            // "+": as large as the program icons (16 px = 20 device px at 125 %), strokes of one
+            // device px like the icon top left; both arms cross on the middle pixel, so it is
+            // symmetric. topmuted, topink on the + itself.
             Item {
+                id: plusGlyph
                 visible: entry.plus
                 anchors.centerIn: parent
                 width: root.iconSize; height: root.iconSize
                 opacity: entry.rowHovered ? 1 : 0
                 readonly property real px: 1 / root.dpr
-                readonly property real stroke: Math.max(1, Math.round(1.5 * root.dpr)) * px
-                readonly property color ink: plusMouse.containsMouse ? root.ink : root.quiet
-                Rectangle { x: 0; width: parent.width; height: parent.stroke; y: Math.round((parent.height - parent.stroke) / 2 * root.dpr) * parent.px; color: parent.ink; antialiasing: false }
-                Rectangle { y: 0; height: parent.height; width: parent.stroke; x: Math.round((parent.width - parent.stroke) / 2 * root.dpr) * parent.px; color: parent.ink; antialiasing: false }
+                readonly property int n: Math.round(root.iconSize * root.dpr) - 1   // odd length, from device px 0
+                readonly property int mid: (n - 1) / 2
+                readonly property color ink: plusMouse.containsMouse ? entry.inkHere : entry.quietHere
+                Rectangle { x: 0; width: plusGlyph.n * plusGlyph.px; y: plusGlyph.mid * plusGlyph.px; height: plusGlyph.px; color: plusGlyph.ink; antialiasing: false }
+                Rectangle { y: 0; height: plusGlyph.n * plusGlyph.px; x: plusGlyph.mid * plusGlyph.px; width: plusGlyph.px; color: plusGlyph.ink; antialiasing: false }
             }
             // Pin. Not pinned: only while the row is hovered, topquiet; on the pin itself topink.
-            // Pinned: filled, topink, always there; on the pin itself only its outline (a click
-            // takes it off).
-            Shape {
+            // Pinned: filled, topink, always there. After a click the new state shows at once and
+            // stays until the pointer leaves the pin (KWin's answer comes a moment later); no
+            // outline that would show the old state.
+            // Drawn from whole device pixels (sharp at 125 %): a push pin on a 17 px grid, needle
+            // on the middle column. Filled = the whole mask; outline = its pixels at an edge.
+            Item {
                 id: pinShape
                 visible: entry.pinnable
                 anchors.centerIn: parent
-                width: 14; height: 14
-                preferredRendererType: Shape.CurveRenderer
-                opacity: entry.pinned || entry.rowHovered ? 1 : 0
-                readonly property bool filled: entry.pinned && !pinMouse.containsMouse
-                readonly property color ink: entry.pinned || pinMouse.containsMouse ? root.ink : root.quieter
-                ShapePath {
-                    strokeColor: pinShape.ink
-                    strokeWidth: 1
-                    fillColor: pinShape.filled ? pinShape.ink : "transparent"
-                    joinStyle: ShapePath.MiterJoin
-                    capStyle: ShapePath.FlatCap
-                    // head, collar and body of a push pin
-                    startX: 4.5; startY: 1.5
-                    PathLine { x: 9.5; y: 1.5 }
-                    PathLine { x: 9.5; y: 2.5 }
-                    PathLine { x: 8.5; y: 2.5 }
-                    PathLine { x: 8.5; y: 6.5 }
-                    PathLine { x: 10.5; y: 8.5 }
-                    PathLine { x: 10.5; y: 9.5 }
-                    PathLine { x: 3.5; y: 9.5 }
-                    PathLine { x: 3.5; y: 8.5 }
-                    PathLine { x: 5.5; y: 6.5 }
-                    PathLine { x: 5.5; y: 2.5 }
-                    PathLine { x: 4.5; y: 2.5 }
-                    PathLine { x: 4.5; y: 1.5 }
+                readonly property real px: 1 / root.dpr
+                width: 17 * px; height: 17 * px
+                property var clicked: undefined          // the state just chosen, until the pointer leaves
+                readonly property bool on: clicked !== undefined ? clicked : entry.pinned
+                opacity: on || entry.rowHovered ? 1 : 0
+                readonly property color ink: on || pinMouse.containsMouse ? entry.inkHere
+                                                   : entry.paper ? root.paperQuiet : root.quieter
+                // rows: [first, last] column of the mask
+                readonly property var mask: [[5, 11], [5, 11], [6, 10], [6, 10], [6, 10], [6, 10], [6, 10],
+                                             [5, 11], [4, 12], [3, 13], [3, 13], [8, 8], [8, 8], [8, 8], [8, 8], [8, 8]]
+                function inMask(r, c) { return r >= 0 && r < mask.length && c >= mask[r][0] && c <= mask[r][1] }
+                // runs of pixels to draw: [row, first, last]
+                readonly property var runs: {
+                    const out = []
+                    for (let r = 0; r < mask.length; ++r) {
+                        let start = -1
+                        for (let c = mask[r][0]; c <= mask[r][1] + 1; ++c) {
+                            const edge = c <= mask[r][1] && (on || !inMask(r - 1, c) || !inMask(r + 1, c) || !inMask(r, c - 1) || !inMask(r, c + 1))
+                            if (edge && start < 0) start = c
+                            if (!edge && start >= 0) { out.push([r, start, c - 1]); start = -1 }
+                        }
+                    }
+                    return out
                 }
-                ShapePath {                          // the needle
-                    strokeColor: pinShape.ink
-                    strokeWidth: 1
-                    fillColor: "transparent"
-                    startX: 7; startY: 9.5
-                    PathLine { x: 7; y: 13.5 }
+                Repeater {
+                    model: pinShape.runs
+                    Rectangle {
+                        required property var modelData
+                        x: modelData[1] * pinShape.px; y: (modelData[0] + 1) * pinShape.px
+                        width: (modelData[2] - modelData[1] + 1) * pinShape.px; height: pinShape.px
+                        color: pinShape.ink
+                        antialiasing: false
+                    }
                 }
             }
         }
@@ -296,7 +335,8 @@ Rectangle {
             enabled: entry.pinnable
             anchors.fill: side
             hoverEnabled: true
-            onClicked: entry.pinClicked()
+            onClicked: { pinShape.clicked = !pinShape.on; entry.pinClicked() }
+            onExited: pinShape.clicked = undefined
         }
     }
 
@@ -382,6 +422,7 @@ Rectangle {
                             text: tool.modelData.label
                             icon: tool.modelData.icon || ""
                             plus: true
+                            previewable: tool.own.length > 0
                             bright: tool.own.some(w => w.active)
                             onHoveredChanged: hovered ? root.hovering(head, tool.own) : root.leaving(head)
                             onPlusClicked: rasterLeft.launchNew(tool.modelData.app)
@@ -410,7 +451,8 @@ Rectangle {
                                 required property var modelData
                                 height: root.subHeight
                                 indent: root.iconSize + 8
-                                text: modelData.title
+                                text: root.shortTitle(modelData.title, modelData.appName)
+                                previewable: true
                                 bright: modelData.active
                                 minimized: modelData.minimized
                                 onHoveredChanged: hovered ? root.hovering(sub, [modelData]) : root.leaving(sub)
@@ -490,7 +532,8 @@ Rectangle {
 
                         Entry {
                             id: row
-                            text: layer.model.display
+                            text: root.shortTitle(layer.model.display, layer.model.AppName)
+                            previewable: true
                             bright: layer.isActive
                             minimized: layer.model.IsMinimized === true
                             pinnable: true
