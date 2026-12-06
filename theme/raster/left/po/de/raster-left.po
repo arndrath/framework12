@@ -72,3 +72,12 @@ msgstr "+ für neue Fenster zeigen"
 
 msgid "Hide + for new windows"
 msgstr "+ für neue Fenster ausblenden"
+
+msgid "Notes"
+msgstr "Notizen"
+
+msgid "Draw"
+msgstr "Zeichnen"
+
+msgid "Present"
+msgstr "Präsentieren"
