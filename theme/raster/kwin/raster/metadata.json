@@ -3,7 +3,7 @@
     "KPlugin": {
         "Id": "raster",
         "Name": "Raster",
-        "Description": "Raster desktop: free windows make room for the right side, KRunner stays centred under the top bar",
+        "Description": "Raster desktop: free windows make room for the right side and the left bar, KRunner stays centred under the top bar",
         "Authors": [ { "Name": "arndrath" } ],
         "Version": "0.1",
         "EnabledByDefault": false

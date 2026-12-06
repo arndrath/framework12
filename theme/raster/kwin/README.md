@@ -1,11 +1,11 @@
 # Raster · KWin
 
-A KWin script and a KWin effect for the Raster desktop (Plasma 6.x, KWin 6.8, Wayland). They work together with the right side, a kitty panel started with `--instance-group=raster-right`.
+A KWin script and a KWin effect for the Raster desktop (Plasma 6.x, KWin 6.8, Wayland). They work together with the right side, a kitty panel started with `--instance-group=raster-right`, and the left bar `raster-left` ([`../left/`](../left/)).
 
 | Folder | What |
 | --- | --- |
-| `raster/` | KWin script **Raster**: free windows make room for the right side and the rulers, KRunner stays centred, pointer and shortcut for the rulers |
-| `rasterslide/` | KWin effect **Raster Slide**: the side slides in and out, windows glide along |
+| `raster/` | KWin script **Raster**: free windows make room for the sides and the rulers, KRunner stays centred, pointer and shortcut for the rulers, shortcut for the left bar |
+| `rasterslide/` | KWin effect **Raster Slide**: the sides slide in and out, windows glide along |
 | `tools/` | `kwin-run.sh` (load a single script for tests), `cursor-probe.js` (pointer event rate, Block 2) |
 | `install.fish` | install / update / remove both packages for the current user |
 
@@ -18,7 +18,7 @@ Installs to `~/.local/share/kwin/{scripts,effects}` and sets `rasterEnabled` / `
 
 ## What it does
 
-**1. Windows make room** (script). When the side opens, every normal window that reaches into the strip moves left until it ends flush with the side. It gets narrower only if it is wider than the free area. When the side closes, each window goes back to its old place and size. The script leaves these windows alone:
+**1. Windows make room** (script). One rule for both sides and the rulers: a free window stays on the free paper, the maximise area of its screen. When the right side opens, every normal window that reaches into its strip moves left until it ends flush with the side; when the left bar opens, every window that reaches into its strip (or the left ruler next to it) moves right. It gets narrower only if it is wider than the free area. When a side closes, each window goes back to its old place and size, or as close to it as the other side allows. The script keeps each window's geometry from before it made room and lays out all windows again from it whenever a strip changes. KWin updates the maximise area a few ms after a side goes away (measured: stale at once and after 0 ms, right after 5 ms), so that layout runs 20 ms after the change and once more after 150 ms; the effect still lets the windows glide with the side. The script leaves these windows alone:
 
 - maximised and quick-tiled windows: KWin already fits them into the area the side reserves
 - windows that were dragged or resized by hand while the side was open: where you put them is their new place. If you drop one in the strip, it moves out again, because panels are never covered.
@@ -28,7 +28,7 @@ Windows coming back from maximised or minimised are fitted too.
 
 The side is recognised as a kitty surface in the dock layer that is flush with the right edge of its screen, at least 60 % of the screen high and at most 60 % wide. `--app-id` does not help here: it only sets the layer-shell namespace, and KWin still reports `kitty`. Hiding the side with `--toggle-visibility` destroys its window and showing it creates a new one, so the script reacts to `windowAdded` / `windowRemoved`.
 
-**2. Smooth movement** (effect). This needs an effect: a script can only set the final geometry, which KWin applies at once. The effect slides the side in from the right edge and out again (220 ms), at its full size: it grabs the side with `effect.grab()`, so KWin's *Scale* effect does not also scale it up from 80 % (with `setData(…, effect)` the grab never reached KWin, and at normal speed the side visibly grew while it slid in). At the same time it animates every window that the script or KWin moves because of the side. Windows that change width, such as maximised windows, are morphed from the old size to the new one, the same way KWin's own maximise effect does it. Their right edge travels with the side, so no wallpaper gap opens. All durations go through `animationTime()`. With *Animation speed: Instant* (reduced motion) KWin returns 1 ms, and then nothing is animated.
+**2. Smooth movement** (effect). This needs an effect: a script can only set the final geometry, which KWin applies at once. The effect slides the right side in from the right edge and out again (220 ms), and the left bar from the left screen edge (while the dock is still there, the bar passes over it). With the left bar, the left ruler glides along; with the right side, the rulers stay as they are. The side is moved at its full size: it grabs the side with `effect.grab()`, so KWin's *Scale* effect does not also scale it up from 80 % (with `setData(…, effect)` the grab never reached KWin, and at normal speed the side visibly grew while it slid in). At the same time it animates every window that the script or KWin moves because of the side. Windows that change width, such as maximised windows, are morphed from the old size to the new one, the same way KWin's own maximise effect does it. Their right edge travels with the side, so no wallpaper gap opens. All durations go through `animationTime()`. With *Animation speed: Instant* (reduced motion) KWin returns 1 ms, and then nothing is animated.
 
 **3. Edge line next to maximised windows.** The window was not covering the side: the side sits in the dock layer, above all normal windows. There were two separate problems:
 
@@ -55,7 +55,9 @@ The side is recognised as a kitty surface in the dock layer that is flush with t
 - `fullScreen`: whether a full-screen window is up on eDP-1 (the rulers hide)
 - positions go as integers in 1/256 px: `callDBus` sends whole JS numbers as `int32` and others as `double`, so plain numbers would change the signature from call to call
 
-It also keeps free windows out of the ruler strips the same way as for the side (and puts them back when the rulers are switched off), and registers the shortcut **Meta+R** (*Raster: Lineale ein/aus*, changeable in *System Settings → Keyboard → Shortcuts → KWin*).
+It also keeps free windows out of the ruler strips with the same rule as for the sides (and puts them back when the rulers are switched off), and registers the shortcut **Meta+R** (*Raster: Lineale ein/aus*, changeable in *System Settings → Keyboard → Shortcuts → KWin*).
+
+**6. Left bar** (script, Block 4). The left bar `raster-left` is recognised by its window class in the dock layer. The script registers **Meta+Backspace** (*Raster: linke Leiste ein/aus*), which calls `toggle` on `org.raster.Left` (D-Bus activation starts the program if needed). KWin's own *Window Restore* had this key; `../left/install.fish` takes it away and gives it back on `--remove`. While the bar is open, the top ruler is reported from the bar's left edge, so it runs on under the bar (see point 5).
 
 ## Testing
 
@@ -69,5 +71,7 @@ Tested on arndwork (KWin 6.8.3, 1536×960 logical at 125 %), with kitty test win
 - KRunner with the side open: centre at 767.9 / 768 (half-pixel snap), y = 36, stays there while results grow; it sits above the side
 - edge line with `tiled` image: 1 px `#262626` at the left and top edge, via config and via `kitten @`
 - `--columns=627px` without zone override: surface 640 px, reserved 640 px
+
+Block 4 (left bar, KWin 6.8.4): the right side gives exactly the same geometry as before the change (test windows open and closed); the left bar, both sides together and every order of closing were tested with test windows, see `../left/README.md`.
 
 Not tested: dragging windows by hand (cannot be simulated), screen rotation, multiple screens.

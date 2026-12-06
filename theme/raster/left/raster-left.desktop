@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Raster Left
+Comment=Left bar of the Raster desktop
+Exec=@BIN@
+Icon=sidebar-expand-left
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,zkde_screencast_unstable_v1

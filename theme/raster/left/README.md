@@ -1,0 +1,125 @@
+# Raster · left bar
+
+The left bar of the Raster desktop (Block 4, PR A): tools and running programs, in the black frame on the left edge, below the top bar. Open, it reserves its width and free windows make room; closed, it is gone completely (no strip, no zone), like the sidebar in Claude.
+
+- 280 px wide (start value, `[Bar] Width=` in `~/.config/rasterleftrc`), black, a fine `#262626` line at its right edge
+- **Werkzeuge**: Dateien, Internet, Mail, Passwörter. A click switches to the program if it runs, otherwise starts it. Hint on hover: *wechseln* / *starten*
+- **Programme**: every window (KDE's task model), title in Glass TTY, shortened in the middle so the end stays. Solid line on the left = active, dotted = minimised. Click: activate (or minimise if it is already active), middle click: close. Hint on hover: the program's name
+- **Live preview** of a window when the pointer rests on its entry (0.4 s), inside the bar, nothing floats. Previews exist only while the bar is open: closing it ends every PipeWire stream
+- slides in and out with the windows (effect `rasterslide`); no animation with *Animation speed: Instant*
+- left ruler: right next to the bar while it is open, at the edge when it is closed; the top ruler's corner follows it
+- only on eDP-1, hidden in tablet mode
+
+Toggle, all three the same D-Bus call (`toggle` on `org.raster.Left`):
+
+| Way | What |
+| --- | --- |
+| panel icon | left in the top bar, in place of the application launcher. Fine line under it = open |
+| **Meta+Backspace** | KWin script shortcut *Raster: linke Leiste ein/aus* (KWin's *Window Restore* gives up this key, see below) |
+| **3 fingers right** | InputActions gesture (needs a new login after installing) |
+
+```fish
+busctl --user call org.raster.Left /left org.raster.Left toggle      # same by hand
+busctl --user call org.raster.Left /left org.raster.Left setOpen b true
+busctl --user get-property org.raster.Left /left org.raster.Left open
+```
+
+| File | What |
+| --- | --- |
+| `main.cpp`, `qml/Bar.qml`, `CMakeLists.txt`, `raster-left.qrc` | `raster-left`, Qt 6 Quick + LayerShellQt |
+| `raster-left.desktop` | app id, autostart (template) and `X-KDE-Wayland-Interfaces` |
+| `org.raster.Left.service` | D-Bus activation: the first toggle starts the program (template) |
+| `plasmoid/org.arndrath.rasterleft/` | panel icon |
+| `install.fish` | build, install, wire up; `--rebuild`, `--stop`, `--restart`, `--remove` |
+
+## How it works
+
+`raster-left` is a small Qt program with one layer-shell surface (top layer, which is KWin's dock layer, like the kitty side): anchored left, top and bottom, exclusive zone = width. KWin places it below the top bar and right of the dock. Closing hides the window, which destroys the surface; opening shows it again. KWin sees a window come and go, the same as with the right side:
+
+- the KWin script `raster` (`../kwin/`) moves free windows out of its strip and back, and owns the shortcut
+- the effect `rasterslide` slides it in from the left screen edge and lets the windows and the left ruler glide along
+- the left ruler (`../rulers/`) is a bottom-layer zone, so KWin puts it right of the bar by itself. The script tells `raster-rulers` where the reserves are; while the bar is open it reports the top ruler from the bar's left edge, so the top ruler runs on under the bar (no gap while it slides) and its scale starts right of the left ruler
+
+Window list and previews come from the same QML modules as Plasma's task manager: `org.kde.taskmanager` (`TasksModel` over `org_kde_plasma_window_management`, `ScreencastingRequest` over `zkde_screencast_unstable_v1`) and `org.kde.pipewire` (`PipeWireSourceItem`, DMA-BUF). KWin 6.8.4 does not restrict these interfaces for ordinary programs (test in Block 4, step 0); the desktop file still asks for exactly these two with `X-KDE-Wayland-Interfaces`, in case KWin checks them again later. Nothing else (no `fake_input`, no `keystate`).
+
+The panel icon reads the property `open` with `org.kde.plasma.workspace.dbus` and follows `PropertiesChanged`: no polling. A click runs `busctl`, like *Raster Search*.
+
+Why not a plasmoid in a left panel: a Plasma panel cannot vanish completely without jumping (auto-hide leaves an edge to reveal it and does not reserve space while shown), and the left ruler would have to stack next to it. A layer-shell surface can do both.
+
+## Build requirements
+
+Fedora packages (sudo, once):
+
+```fish
+sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel
+```
+
+At run time it uses the QML modules of Plasma (`org.kde.taskmanager`, `org.kde.pipewire`, Kirigami), which a Plasma desktop already has. Nothing from GNOME. The binary is built locally and never committed (`build/` is in `.gitignore`).
+
+## Install
+
+```fish
+fish install.fish
+```
+
+This also runs `../kwin/install.fish` (script and effect). Install the rulers before, if you want them (`fish ../rulers/install.fish`); the bar works without them.
+
+What it writes:
+
+| Path / place | What | Back |
+| --- | --- | --- |
+| `~/.local/share/raster/bin/raster-left` | the program | `fish install.fish --remove` |
+| `~/.local/share/applications/raster-left.desktop` | app id, Wayland interfaces | same |
+| `~/.config/autostart/raster-left.desktop` | start at login (closed) | same |
+| `~/.local/share/dbus-1/services/org.raster.Left.service` | start on the first toggle | same |
+| `~/.local/share/plasma/plasmoids/org.arndrath.rasterleft/` | panel icon | same |
+| top panel (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`) | icon in front, application launcher removed | same (adds the launcher back in front); backup `…appletsrc.bak-raster-left` |
+| kglobalaccel (`~/.config/kglobalshortcutsrc`) | Meta+Backspace: *Raster: linke Leiste ein/aus*; KWin *Window Restore*: no key | same (Meta+Backspace back to *Window Restore*); backup `kglobalshortcutsrc.bak-raster-left` |
+| `~/.config/inputactions/config.yaml` | block `# raster-left begin … end`: 3 fingers right | same (deletes the block), new login; backup `config.yaml.bak-raster-left` |
+| `~/.config/rasterleftrc` | optional settings, see below | same |
+| `~/.local/share/kwin/…` | KWin script and effect (updated) | see `../kwin/README.md` |
+
+Backups are made once, before the first change, and never overwritten.
+
+## Commands
+
+| Command | What |
+| --- | --- |
+| `fish install.fish --stop` | stop the program (it comes back on the next toggle or login) |
+| `fish install.fish --restart` | stop and start the installed program again, no build |
+| `fish install.fish --rebuild` | clean build, install, restart (after a Qt / Plasma update) |
+| `fish install.fish --remove` | remove everything above except the KWin script; log out and in for the gesture |
+
+## Settings
+
+`~/.config/rasterleftrc` (optional, read at start; `fish install.fish --restart` after a change):
+
+```ini
+[Bar]
+Width=280
+
+[Tools]
+List=Dateien=org.kde.dolphin, Internet=org.mozilla.firefox, Mail=net.thunderbird.Thunderbird, Passwörter=proton-pass
+```
+
+A tool is `Label=desktop file id` (the file name in `/usr/share/applications` without `.desktop`).
+
+## Debugging
+
+`fish install.fish --stop`, then `RASTER_LEFT_DEBUG=1 QT_FORCE_STDERR_LOGGING=1 ~/.local/share/raster/bin/raster-left --open` (`--open`: start open). `RASTER_LEFT_PREVIEW_TEST=1` shows the live preview of every window at once (for load tests). Then `fish install.fish --restart`.
+
+After a larger Qt update the binary may not start (`version Qt_6.x not found`): update the -devel packages to the same version as Qt and run `fish install.fish --rebuild`, as for the rulers.
+
+## Tested
+
+On arndwork (KWin 6.8.4, 1536×960 logical at 125 %, dock 36 px left, top bar 36 px, rulers on):
+
+- open: bar 36,36 · 280×924, left ruler 316,50 · 14×910, top ruler reserve from 316, top face still from 36 (runs on under the bar), corner empty, scale from 330; maximised Firefox narrower, then back
+- free test windows: 100 → 330 (bar + ruler), a 1400 px wide one narrower (1206), others stay; together with the right side open, all fit between both; bar closed with the side still open, then side closed: every window back at its exact old place
+- right side alone, before and after the change to the script: same geometry open and closed (560 / 910 px etc.)
+- D-Bus toggle, Meta+Backspace action (via kglobalaccel), panel icon with line when open, without when closed
+- KRunner with the bar open: centre at 767.9 / 768
+- slow-motion run (animation factor 8): bar slides in from the left edge and out, windows glide along
+- live previews: 3 at once (two terminals redrawing 20×/s): raster-left 5 %, KWin 16 % of one core (closed: 0 % / 10 %); after closing no PipeWire screencast node is left
+
+Not tested: pressing Meta+Backspace and clicking the icon by hand, the gesture (needs a new login), hovering for the preview, screen rotation, tablet mode, *Animation speed: Instant*, a second screen.

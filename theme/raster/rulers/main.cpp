@@ -24,7 +24,10 @@
 //            face always runs on to the right screen edge, also when the right side is open:
 //            the ruler stays in the background and the side slides in over it (the KWin script
 //            keeps the side above the faces). Ending it at the side would open a gap for as
-//            long as the side is still sliding in.
+//            long as the side is still sliding in. The same on the left: while the left bar is
+//            open, the script reports the top reserve from the bar's left edge, so the top face
+//            runs on under the bar. Its scale starts right of the left ruler, wherever that is:
+//            next to the bar or at the edge (the corner follows the left ruler).
 //
 // A layer-shell client learns neither where KWin put it nor where the pointer is. The KWin
 // script "raster" tells it over D-Bus (org.raster.Rulers): reserve geometry, pointer position,
@@ -132,6 +135,7 @@ public:
     {
         if (m_edge == Top) r.setRight(screen()->geometry().width() - 1);
         if (r == m_place) return;
+        if (m_edge == Top && m_cornerEnd < 0) m_cornerEnd = r.x() + THICKNESS;
         m_place = r;
         LS *ls = LS::get(this);
         ls->setMargins(QMargins(r.x(), r.y(), 0, 0));
@@ -141,6 +145,15 @@ public:
         update();
     }
     bool placed() const { return m_place.isValid(); }
+
+    // Top face: where the empty corner ends (right edge of the left ruler), logical px from the
+    // screen edge. Left of it nothing is drawn: there is the left ruler, or the left bar over it.
+    void setCornerEnd(int x)
+    {
+        if (x == m_cornerEnd) return;
+        m_cornerEnd = x;
+        update();
+    }
 
     // Pointer position along the ruler, in logical px from the screen edge; NaN: no mark.
     void setMark(qreal pos)
@@ -157,7 +170,7 @@ protected:
     {
         const qreal dpr = devicePixelRatio();
         const QSize dev(std::ceil(width() * dpr), std::ceil(height() * dpr));
-        if (m_cache.size() != dev || m_cacheDpr != dpr || m_cacheStart != start()) rebuild(dev, dpr);
+        if (m_cache.size() != dev || m_cacheDpr != dpr || m_cacheStart != start() || m_cacheCorner != cornerEnd()) rebuild(dev, dpr);
 
         QPainter p(this);
         p.setWorldTransform(QTransform::fromScale(1 / dpr, 1 / dpr));   // device pixels from here
@@ -165,7 +178,7 @@ protected:
 
         if (m_markDevice == INT_MIN) return;
         if (m_edge == Top) {
-            if (m_markDevice >= device(start() + THICKNESS) && m_markDevice < dev.width())   // not in the corner
+            if (m_markDevice >= device(cornerEnd()) && m_markDevice < dev.width())   // not in the corner
                 p.fillRect(m_markDevice, 0, 1, dev.height(), TOPINK);
         } else if (m_markDevice >= 0 && m_markDevice < dev.height()) {
             p.fillRect(0, m_markDevice, dev.width(), 1, TOPINK);
@@ -175,6 +188,7 @@ protected:
 private:
     // Where the ruler starts, from the screen edge along its axis.
     qreal start() const { return m_edge == Top ? m_place.x() : m_place.y(); }
+    int cornerEnd() const { return m_cornerEnd >= 0 ? m_cornerEnd : int(start()) + THICKNESS; }
 
     // Logical position from the screen edge -> device pixel in this surface. KWin rounds the
     // surface origin to a device pixel; a position covers the device pixel it starts in.
@@ -190,6 +204,7 @@ private:
         m_cache.fill(FRAME);
         m_cacheDpr = dpr;
         m_cacheStart = start();
+        m_cacheCorner = cornerEnd();
 
         QPainter p(&m_cache);
         QFont font(QStringLiteral("IBM Plex Mono"));
@@ -206,7 +221,7 @@ private:
         // l: device pixel from the screen edge; at: device pixel in this surface. KWin puts the
         // surface origin on the device pixel qRound(start * dpr).
         const int origin = qRound(start() * dpr);
-        const int corner = qRound((start() + THICKNESS) * dpr);
+        const int corner = qRound(cornerEnd() * dpr);
         const int length = m_edge == Top ? dev.width() : dev.height();
         for (int l = (origin + 9) / 10 * 10; l < origin + length; l += 10) {
             if (l == 0 || (m_edge == Top && l < corner)) continue;   // corner stays empty
@@ -236,6 +251,8 @@ private:
     QImage m_cache;
     qreal m_cacheDpr = 0;
     qreal m_cacheStart = -1;
+    int m_cacheCorner = -1;
+    int m_cornerEnd = -1;
     qreal m_markPos = NAN;
     int m_markDevice = INT_MIN;
 };
@@ -288,7 +305,12 @@ public Q_SLOTS:
         if (!m_topFace) return;
         const QRect g = m_screen->geometry();
         const QRect r(qRound(x / FIXED) - g.x(), qRound(y / FIXED) - g.y(), qRound(w / FIXED), qRound(h / FIXED));
-        (r.width() > r.height() ? m_topFace : m_leftFace)->place(r);
+        if (r.width() > r.height()) {
+            m_topFace->place(r);
+        } else {
+            m_leftFace->place(r);
+            m_topFace->setCornerEnd(r.x() + r.width());   // the corner follows the left ruler
+        }
         showFaces();
     }
 

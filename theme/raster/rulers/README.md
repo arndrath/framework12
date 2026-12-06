@@ -1,12 +1,13 @@
 # Raster · rulers
 
-Two rulers in the black frame (Block 2, design principle 10): top, right under the top bar, and left, next to the dock, below the top ruler. 14 px thick, opaque `#000`, part of the frame: the space is reserved, windows end flush with it and nothing covers it.
+Two rulers in the black frame (Block 2, design principle 10): top, right under the top bar, and left, next to the dock (or the left bar while it is open), below the top ruler. 14 px thick, opaque `#000`, part of the frame: the space is reserved, windows end flush with it and nothing covers it.
 
 - the scale counts **device pixels** from the screen edge (1920 × 1200 on the Framework 12 at 125 %), like the wallpaper grid: a dot every 20 device px sits on every second tick and on every hundred mark
 - ticks on the paper edge, `#262626`: every 10 device px 3 px long, every 50 6 px, every 100 9 px (lengths, thickness and font in logical px)
 - numbers every 100 device px, IBM Plex Mono 7 pt, `#5a5a5a`, next to the long tick, no unit (left ruler: reading upwards)
 - pointer mark: one device pixel wide line across the ruler, `#f2f2f2`, on the device pixel under the pointer
-- the 14×14 corner is empty
+- the 14×14 corner is empty; it follows the left ruler
+- left bar open (`../left/`): the left ruler sits right next to it and glides with it; the top ruler runs on under the bar from the left edge of the frame, its scale starts right of the left ruler
 - right side open: the top ruler stays in the background and runs on to the screen edge; the side slides in over it and covers it (the KWin script keeps the side above the ruler). Ending it at the side would let the paper show through while the side is still sliding in.
 - hidden in tablet mode and while a full-screen window is up; follows rotation; only on eDP-1
 - every line is snapped to one physical pixel

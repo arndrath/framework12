@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/raster-left">
+        <file alias="Bar.qml">qml/Bar.qml</file>
+    </qresource>
+</RCC>
