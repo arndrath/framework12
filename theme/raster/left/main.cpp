@@ -175,12 +175,14 @@ public Q_SLOTS:
         // not start it.
         static constexpr double REACH_OPEN = 120, REACH_CLOSE = 40;
         static constexpr double TRIGGER = 2;          // toggles this near the corner, not only at 0,0
+        // After a toggle the corner waits until the pointer has moved this far away from it (or
+        // left the reach); then the icon follows the pointer again at once.
+        static constexpr double REARM = 8;
         const double REACH = m_open ? REACH_CLOSE : REACH_OPEN;
         double a = 0;
-        if (x < 0 || y < 0) {
-            m_cornerArmed = true;                     // the pointer has left: the corner works again
-        } else if (!m_tablet && m_cornerArmed) {
-            const double d = std::hypot(x / 256.0, y / 256.0);
+        const double d = x < 0 || y < 0 ? qInf() : std::hypot(x / 256.0, y / 256.0);
+        if (d > REARM) m_cornerArmed = true;          // away from the corner: it works again
+        if (!m_tablet && m_cornerArmed) {
             if (d > REACH) a = 0;
             else if (d <= TRIGGER) {
                 m_cornerArmed = false;
