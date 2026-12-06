@@ -24,8 +24,8 @@
 //     setRulers(b)         rulers on or off (Meta+R, also read from ~/.config/rasterrulersrc)
 //     corner(ii)           pointer near the top left corner of eDP-1 (offsets from it), -1: away
 //   property approach (double 0..1, with PropertiesChanged): how near the pointer is to the
-//   corner, for the panel icon. In the corner the bar toggles; then approach stays 0 until the
-//   pointer has gone away. It toggles within 2 px of the corner.
+//   corner, for the panel icon. It toggles within 2 px of the corner; after that the approach
+//   starts again from where the pointer turns back.
 //     setStack(s)          window ids (KWin's internalId), top first, separated by spaces
 //     setStackInfo(i)      1: KWin can hold pinned windows in place (workspace.constrain)
 //     stackRequest() -> s  the order and pins to apply, as JSON; empty if there is nothing
@@ -358,19 +358,24 @@ public Q_SLOTS:
         // not start it.
         static constexpr double REACH_OPEN = 120, REACH_CLOSE = 40;
         static constexpr double TRIGGER = 2;          // toggles this near the corner, not only at 0,0
-        // After a toggle the corner waits until the pointer has moved this far away from it (or
-        // left the reach); then the icon follows the pointer again at once.
+        // After a toggle the approach starts again from where the pointer turns back: m_cornerFrom
+        // is the farthest it has been since (at most the reach). Going away, the icon stays as it
+        // is; coming back, it fills evenly from there to the corner. No jump. Toggling again needs
+        // the pointer to have been at least REARM px away.
         static constexpr double REARM = 8;
         const double REACH = m_open ? REACH_CLOSE : REACH_OPEN;
-        double a = 0;
         const double d = x < 0 || y < 0 ? qInf() : std::hypot(x / 256.0, y / 256.0);
-        if (d > REARM) m_cornerArmed = true;          // away from the corner: it works again
-        if (!m_tablet && m_cornerArmed) {
-            if (d > REACH) a = 0;
-            else if (d <= TRIGGER) {
-                m_cornerArmed = false;
+        m_cornerFrom = qMin(REACH, qMax(m_cornerFrom, d));
+        double a = 0;
+        if (!m_tablet && d < m_cornerFrom) {
+            if (d <= TRIGGER && m_cornerFrom >= REARM) {
                 setOpen(!m_open);
-            } else a = qBound(0.0, (REACH - d) / (REACH - TRIGGER), 1.0);
+                m_cornerFrom = d;                     // starts again from here
+            } else if (d > TRIGGER) {
+                a = qBound(0.0, (m_cornerFrom - d) / (m_cornerFrom - TRIGGER), 1.0);
+            } else {
+                a = 0;                                // in the corner, but not yet been away
+            }
         }
         if (a == m_approach) return;
         m_approach = a;
@@ -563,7 +568,7 @@ private:
     qreal m_surfaceY = 0;
     qreal m_markY = qQNaN();
     double m_approach = 0;
-    bool m_cornerArmed = true;
+    double m_cornerFrom = 120;                       // see corner()
     std::unique_ptr<QQuickView> m_view;
     std::unique_ptr<QQuickView> m_preview;
 };
