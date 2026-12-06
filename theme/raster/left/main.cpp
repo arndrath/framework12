@@ -35,6 +35,10 @@
 //                          to take over from the script before (a reload leaves keep above on)
 //     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
 //                          bar shows where it goes; released there, the script minimises it
+//   from the panel icon (plasmoid, inside plasmashell):
+//     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
+//                          can read them (it owns org.kde.JobViewServer). When the sender goes
+//                          away (plasmashell restarts), the list is emptied.
 // Pins and what the script holds are kept in $XDG_RUNTIME_DIR/raster-left/pins.json, so they
 // survive a restart of raster-left or of the script within the session (window ids are
 // KWin's, they do not outlive the session).
@@ -45,6 +49,8 @@
 // the gesture call toggle().
 
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusServiceWatcher>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDir>
@@ -116,7 +122,7 @@ QStringList execArgs(const QString &exec)
 
 } // namespace
 
-class Left : public QObject
+class Left : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.raster.Left")
@@ -134,6 +140,7 @@ class Left : public QObject
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
+    Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
 
 public:
@@ -186,6 +193,7 @@ public:
     QStringList stack() const { return m_stack; }
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
+    QVariantList transfers() const { return m_transfers; }
     bool canConstrain() const { return m_canConstrain; }
 
     // ---- programs at the top ----------------------------------------------------------------
@@ -237,7 +245,7 @@ public:
 
     // ---- widgets -----------------------------------------------------------------------------
     // Every known widget is in the order; a new one (a later version) goes to the end, shown.
-    static QStringList knownWidgets() { return {QStringLiteral("media")}; }
+    static QStringList knownWidgets() { return {QStringLiteral("media"), QStringLiteral("transfers")}; }
     QVariantList widgets() const
     {
         QVariantList out;
@@ -258,6 +266,16 @@ public:
         if (from < 0 || from == to) return;
         m_widgetOrder.move(from, to);
         saveWidgets();
+    }
+
+    // Open a transfer's destination: its folder in the file manager.
+    Q_INVOKABLE void openFolderOf(const QString &url)
+    {
+        QUrl u = QUrl::fromUserInput(url);
+        if (!u.isValid() || u.isEmpty()) return;
+        // a folder as it is; a file (or one that is not there yet): the folder it is in
+        if (!u.isLocalFile() || !QFileInfo(u.toLocalFile()).isDir()) u = u.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
+        QProcess::startDetached(QStringLiteral("xdg-open"), {u.toString()});
     }
 
     // A program's name from its desktop file id ("firefox" -> "Firefox"), for the media widget.
@@ -477,6 +495,30 @@ public Q_SLOTS:
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 
+    Q_SCRIPTABLE void setTransfers(const QString &json)
+    {
+        // whoever sends them: when it leaves the bus, its transfers go too
+        if (calledFromDBus()) {
+            const QString sender = message().service();
+            if (!m_transferWatch) {
+                m_transferWatch = new QDBusServiceWatcher(this);
+                m_transferWatch->setConnection(connection());
+                m_transferWatch->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+                connect(m_transferWatch, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+                    if (m_transfers.isEmpty()) return;
+                    m_transfers.clear();
+                    Q_EMIT transfersChanged();
+                });
+            }
+            m_transferWatch->setWatchedServices({sender});
+        }
+        const QVariantList list = QJsonDocument::fromJson(json.toUtf8()).array().toVariantList();
+        if (list == m_transfers) return;
+        m_transfers = list;
+        if (debug()) qInfo("raster-left: transfers %s", qPrintable(json));
+        Q_EMIT transfersChanged();
+    }
+
     Q_SCRIPTABLE void windowDrag(const QString &id)
     {
         if (id == m_minimizeTarget) return;
@@ -506,6 +548,7 @@ Q_SIGNALS:
     void approachChanged();
     void fullScreenChanged();
     void minimizeTargetChanged();
+    void transfersChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
@@ -690,6 +733,8 @@ private:
     QStringList m_pins;
     QStringList m_held, m_above;                   // what the KWin script holds (setPinHold)
     QString m_minimizeTarget;
+    QVariantList m_transfers;
+    QDBusServiceWatcher *m_transferWatch = nullptr;
     bool m_canConstrain = true;
     QJsonObject m_request;
     QRect m_surface;
