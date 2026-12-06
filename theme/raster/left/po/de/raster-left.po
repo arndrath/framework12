@@ -49,3 +49,6 @@ msgstr "%1 einblenden"
 
 msgid "Nothing playing"
 msgstr "Nichts läuft"
+
+msgid "Release to minimize"
+msgstr "Loslassen zum Minimieren"

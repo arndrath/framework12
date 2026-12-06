@@ -29,6 +29,15 @@
 //     setStack(s)          window ids (KWin's internalId), top first, separated by spaces
 //     setStackInfo(i)      1: KWin can hold pinned windows in place (workspace.constrain)
 //     stackRequest() -> s  the order and pins to apply, as JSON; empty if there is nothing
+//     setPinHold(ss)       what the script holds for the pins: pinned windows held with
+//                          constraints, windows it set to keep above (ids, space separated)
+//     pinState() -> s      JSON {pins, held, above}: the script fetches it when it is loaded,
+//                          to take over from the script before (a reload leaves keep above on)
+//     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
+//                          bar shows where it goes; released there, the script minimises it
+// Pins and what the script holds are kept in $XDG_RUNTIME_DIR/raster-left/pins.json, so they
+// survive a restart of raster-left or of the script within the session (window ids are
+// KWin's, they do not outlive the session).
 // A change of order or pins is sent by invoking the script's internal shortcut
 // "Raster (internal): apply window order" over kglobalaccel; the script then fetches it with
 // stackRequest(). A KWin script cannot receive D-Bus calls itself.
@@ -38,7 +47,9 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -123,6 +134,7 @@ class Left : public QObject
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
+    Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
 
 public:
     Left()
@@ -150,7 +162,10 @@ public:
         bus.connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
                     QStringLiteral("tabletModeChanged"), this, SLOT(tabletModeChanged(bool)));
 
-        // The KWin script sends the stacking order on every change; ask for it once now.
+        // The KWin script sends the stacking order on every change; ask for it once now, with
+        // the pins of this session (none after a login): the script holds exactly these.
+        loadPins();
+        m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
         QTimer::singleShot(0, this, &Left::invokeApply);
 
         auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
@@ -170,6 +185,7 @@ public:
     QVariantList tools() const { return m_tools; }
     QStringList stack() const { return m_stack; }
     QStringList pins() const { return m_pins; }
+    QString minimizeTarget() const { return m_minimizeTarget; }
     bool canConstrain() const { return m_canConstrain; }
 
     // ---- programs at the top ----------------------------------------------------------------
@@ -343,6 +359,7 @@ public Q_SLOTS:
         if (on == m_pins.contains(id)) return;
         if (on) m_pins.append(id); else m_pins.removeAll(id);
         Q_EMIT pinsChanged();
+        savePins();
         m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
         invokeApply();
     }
@@ -353,7 +370,7 @@ public Q_SLOTS:
         // pins of windows that are gone
         const qsizetype pins = m_pins.size();
         m_pins.removeIf([&ids](const QString &id) { return !ids.contains(id); });
-        if (m_pins.size() != pins) Q_EMIT pinsChanged();
+        if (m_pins.size() != pins) { Q_EMIT pinsChanged(); savePins(); }
         if (ids == m_stack) return;
         m_stack = ids;
         if (debug()) qInfo("raster-left: stack %s", qPrintable(topFirst));
@@ -442,6 +459,32 @@ public Q_SLOTS:
         Q_EMIT fullScreenChanged();
     }
 
+    Q_SCRIPTABLE void setPinHold(const QString &held, const QString &above)
+    {
+        const QStringList h = held.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const QStringList a = above.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (h == m_held && a == m_above) return;
+        m_held = h;
+        m_above = a;
+        savePins();
+    }
+
+    Q_SCRIPTABLE QString pinState()
+    {
+        const QJsonObject o{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)},
+                            {QStringLiteral("held"), QJsonArray::fromStringList(m_held)},
+                            {QStringLiteral("above"), QJsonArray::fromStringList(m_above)}};
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+
+    Q_SCRIPTABLE void windowDrag(const QString &id)
+    {
+        if (id == m_minimizeTarget) return;
+        m_minimizeTarget = id;
+        if (!id.isEmpty()) hidePreview();
+        Q_EMIT minimizeTargetChanged();
+    }
+
     Q_SCRIPTABLE QString stackRequest()
     {
         if (m_request.isEmpty()) return QString();
@@ -462,6 +505,7 @@ Q_SIGNALS:
     void markChanged();
     void approachChanged();
     void fullScreenChanged();
+    void minimizeTargetChanged();
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
@@ -588,6 +632,35 @@ private:
         m_view->show();
     }
 
+    // $XDG_RUNTIME_DIR/raster-left/pins.json: gone with the session, like the window ids.
+    static QString pinsFile()
+    {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        return dir.isEmpty() ? QString() : dir + QStringLiteral("/raster-left/pins.json");
+    }
+    void loadPins()
+    {
+        QFile f(pinsFile());
+        if (!f.open(QIODevice::ReadOnly)) return;
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        auto list = [&o](const char *key) {
+            QStringList out;
+            for (const QJsonValue &v : o.value(QLatin1String(key)).toArray()) out << v.toString();
+            return out;
+        };
+        m_pins = list("pins");
+        m_held = list("held");
+        m_above = list("above");
+    }
+    void savePins()
+    {
+        const QString path = pinsFile();
+        if (path.isEmpty()) return;
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(pinState().toUtf8());
+    }
+
     void loadWidgets()
     {
         const QStringList known = knownWidgets();
@@ -615,6 +688,8 @@ private:
     QVariantList m_tools;
     QStringList m_stack;
     QStringList m_pins;
+    QStringList m_held, m_above;                   // what the KWin script holds (setPinHold)
+    QString m_minimizeTarget;
     bool m_canConstrain = true;
     QJsonObject m_request;
     QRect m_surface;

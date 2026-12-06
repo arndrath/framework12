@@ -10,6 +10,7 @@
 // 6. Left bar (Block 4): the shortcut Meta+Backspace toggles it over D-Bus (org.raster.Left).
 // 7. Layers (Block 4, A2): the bar lists the windows in stacking order. This script tells it the
 //    order, applies a new order or pins it asks for, and holds pinned windows in place.
+// 8. Drag a window onto the open left bar: it is minimised and goes back to where it was.
 // 5. Rulers (Block 2): the rulers are drawn by raster-rulers (theme/raster/rulers), a layer-shell
 //    client that cannot see the pointer or learn where KWin put it. This script tells it where
 //    its reserves are, where the pointer is and whether a full-screen window is up; it keeps
@@ -289,6 +290,7 @@ workspace.cursorPosChanged.connect(() => {
     tellRulers("cursor", p.x, p.y);
     if (leftSurface) callDBus(...LEFT, "cursor", fixed(p.x), fixed(p.y));
     cornerReport(p);
+    dragMoved(p);
 });
 
 // The top left corner of eDP-1: within CORNER_REACH px of it the pointer goes to raster-left
@@ -337,6 +339,13 @@ registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backsp
 //             pin. A pin on the window in front is "keep above".
 // Without workspace.constrain (a later KWin may drop it) a pin is only a place in the bar's
 // list, and the window in front still goes to "keep above"; one line goes to the journal.
+//
+// Reloading the script: KWin keeps a window's "keep above" and the constraints when a script
+// goes, but the new script starts with nothing. So the script tells raster-left what it holds
+// (setPinHold: the pinned windows it holds with constraints, the windows it set to keep above);
+// raster-left keeps that for the session ($XDG_RUNTIME_DIR). On load the script fetches it
+// (pinState) with the pins the bar wants now, drops the old constraints, takes "keep above"
+// back from windows that are no longer pinned and holds the pins again.
 
 const canConstrain = typeof workspace.constrain === "function" && typeof workspace.unconstrain === "function";
 if (!canConstrain) console.warn("raster: workspace.constrain is missing in this KWin; pinned layers keep only their place in the list");
@@ -399,12 +408,46 @@ function setPins(ids) {
         if (pins.has(w)) continue;
         if (w === top && !w.keepAbove) { w.keepAbove = true; aboveByPin.add(w); }   // pinned in front
     }
-    for (const w of pins) {
+    for (const w of [...aboveByPin]) {
         if (next.has(w)) continue;
-        if (aboveByPin.delete(w) && !w.deleted) w.keepAbove = false;
+        aboveByPin.delete(w);
+        if (!w.deleted) w.keepAbove = false;
     }
     pins = next;
     holdPins();
+    reportPins();
+}
+
+// What this script holds, for the next one (see above). Only sent when it changed.
+let lastPinHold = null;
+function reportPins() {
+    const ids = set => [...set].filter(w => !w.deleted).map(idOf).join(" ");
+    const held = canConstrain ? ids(pins) : "", above = ids(aboveByPin);
+    if (lastPinHold === held + "|" + above) return;
+    lastPinHold = held + "|" + above;
+    callDBus(...LEFT, "setPinHold", held, above);
+}
+
+// On load: take over from the script before (pinState from raster-left, JSON
+// {pins, held, above}: the pins the bar wants, what the old script held).
+function resumePins(json) {
+    let st = {};
+    try { st = JSON.parse(json || "{}"); } catch (e) { console.warn("raster: bad pin state: " + e); }
+    const all = byId();
+    if (canConstrain) {
+        // the old constraints: every pair holdPins() can have set for a pinned window
+        for (const id of st.held || []) {
+            const p = all.get(id);
+            if (p) for (const w of all.values()) if (w !== p) { workspace.unconstrain(p, w); workspace.unconstrain(w, p); }
+        }
+    }
+    for (const id of st.above || []) {
+        const w = all.get(id);
+        if (w && w.keepAbove) aboveByPin.add(w);   // still ours; turned off by hand: the user's now
+    }
+    log("resume pins " + (st.pins || []).length + ", held " + (st.held || []).length + ", above " + aboveByPin.size);
+    lastPinHold = null;
+    setPins(st.pins || []);                        // keep above goes from windows no longer pinned
 }
 
 function applyRequest(json) {
@@ -437,6 +480,80 @@ registerShortcut("RasterApplyWindowOrder", "Raster (internal): apply window orde
 });
 
 callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
+
+// ---- 8. drag a window onto the left bar: minimise ---------------------------------------------
+//
+// While a window is dragged (moved, not resized), the pointer belongs to KWin: the bar sees no
+// hover. So the script watches the pointer and tells raster-left the window under it whenever
+// the pointer is over the open bar (windowDrag(id), "" when it leaves); the bar draws the
+// target line where the window will go in its list. Released over the bar, the window goes back
+// to where the drag started (maximised or tiled again if it was) and is minimised. Escape
+// cancels the drag as usual: the window goes back, nothing is minimised.
+//
+// KWin measures its quick tile zones from the maximise area, which starts right of the bar: the
+// whole bar counts as the left edge, and KWin would show its tile outline (left half) and tile
+// the window on release. While the pointer is over the bar the script switches quick tiling and
+// maximising by dragging off (options, in memory only, not kwinrc) and back when it leaves.
+
+let drag = null;                  // {w, from, maximize, tile, over} while a window is moved
+let edgeOptions = null;           // KWin's drag-to-edge options while switched off over the bar
+
+function edgesOff(off) {
+    if (off && !edgeOptions) {
+        edgeOptions = { tiling: options.electricBorderTiling, maximize: options.electricBorderMaximize };
+        options.electricBorderTiling = false;
+        options.electricBorderMaximize = false;
+    } else if (!off && edgeOptions) {
+        options.electricBorderTiling = edgeOptions.tiling;
+        options.electricBorderMaximize = edgeOptions.maximize;
+        edgeOptions = null;
+    }
+}
+
+function overBar(p) {
+    const L = sides.left;
+    if (!L || L.deleted) return false;
+    const g = L.frameGeometry;
+    return p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height;
+}
+
+function dragStarted(w) {
+    if (!w.move || !isLayer(w) || !w.minimizable) return;
+    drag = { w: w, from: copy(w.frameGeometry), maximize: w.maximizeMode, tile: w.tile, over: false };
+}
+
+function dragMoved(p) {
+    if (!drag) return;
+    const over = !drag.w.deleted && drag.w.move && overBar(p);
+    if (over === drag.over) return;
+    drag.over = over;
+    edgesOff(over);
+    callDBus(...LEFT, "windowDrag", over ? idOf(drag.w) : "");
+}
+
+// true: the window was dropped on the bar and is minimised now.
+function dragFinished(w) {
+    if (!drag || drag.w !== w) return false;
+    const d = drag;
+    drag = null;
+    edgesOff(false);
+    if (d.over) callDBus(...LEFT, "windowDrag", "");
+    if (!overBar(workspace.cursorPos)) return false;
+    // Escape: KWin has put it back already, at its old geometry: not a drop
+    const cancelled = sameRect(w.frameGeometry, d.from);
+    putBack(w, d);                                 // a maximised window maximised again
+    if (cancelled) return false;
+    log("dropped on the bar: " + w.caption);
+    w.minimized = true;
+    return true;
+}
+
+// The window as it was when the drag started: tiled, maximised or at its old place.
+function putBack(w, d) {
+    if (w.tile !== d.tile) w.tile = d.tile;        // also null: out of a quick tile KWin made
+    if (d.maximize) w.setMaximize(!!(d.maximize & 1), !!(d.maximize & 2));
+    else if (!d.tile && !sameRect(w.frameGeometry, d.from)) w.frameGeometry = d.from;
+}
 
 // ---- wiring -------------------------------------------------------------------------------
 
@@ -475,7 +592,8 @@ function hook(w) {
 
     // Dragged or resized by hand: that is the new place to keep. If it ends up in a strip
     // (side or rulers), it moves out again (panels are never covered).
-    w.interactiveMoveResizeFinished.connect(() => { saved.delete(w); fit(w, false); });
+    w.interactiveMoveResizeStarted.connect(() => dragStarted(w));
+    w.interactiveMoveResizeFinished.connect(() => { if (dragFinished(w)) return; saved.delete(w); fit(w, false); });
     // A window that comes back from maximised or minimised can land in a strip.
     w.maximizedChanged.connect(() => fit(w, false));
     w.minimizedChanged.connect(() => fit(w, true));
@@ -486,7 +604,8 @@ workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
     if (leftSurface === w) leftSurface = null;
-    if (pins.delete(w) || aboveByPin.delete(w)) holdPins();
+    if (drag && drag.w === w) { if (drag.over) callDBus(...LEFT, "windowDrag", ""); drag = null; edgesOff(false); }
+    if (pins.delete(w) | aboveByPin.delete(w)) { holdPins(); reportPins(); }
     constraints = constraints.filter(([b, a]) => b !== w && a !== w);
     stackChanged();
     saved.delete(w);
@@ -496,4 +615,5 @@ workspace.windowRemoved.connect(w => {
 });
 
 for (const w of workspace.windowList()) hook(w);
+callDBus(...LEFT, "pinState", resumePins);
 log("loaded");

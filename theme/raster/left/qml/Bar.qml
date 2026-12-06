@@ -8,6 +8,7 @@
 //             (drag it out of the bar, or right click), reorder (drag).
 //   Windows   all windows as layers, in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//             A window dragged onto the bar is minimised: a line shows where it will go.
 //   Widgets   simple functions under the windows: media (Widgets.qml).
 //   preview   live previews of the hovered entry float right of the bar (Preview.qml).
 //
@@ -493,6 +494,8 @@ Rectangle {
                             return r
                         }
                         visible: rank >= 0
+                        // dragged onto the bar: about to be minimised
+                        opacity: rasterLeft.minimizeTarget === wid ? 0.5 : 1
                         width: layers.width
                         height: root.rowHeight
                         z: held ? 2 : 1
@@ -542,6 +545,20 @@ Rectangle {
                             }
                         }
                     }
+                }
+
+                // A window dragged onto the bar (KWin moves it, the script reports it): a solid
+                // line where it will go when it is released, after the last visible window,
+                // in front of the minimised ones. No card, no box.
+                Rectangle {
+                    readonly property string target: rasterLeft.minimizeTarget
+                    // the dragged window is still in the list (visible): after all visible rows
+                    readonly property int at: target === "" ? -1 : root.wins.filter(w => !w.minimized).length
+                    visible: at >= 0
+                    x: root.pad; width: layers.width - 2 * root.pad; height: 1
+                    y: Math.max(0, at) * root.rowHeight
+                    z: 3
+                    color: root.ink
                 }
 
                 // The active line: solid, on the left edge of the active layer. When another
@@ -700,8 +717,15 @@ Rectangle {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
             text: i18n("Meta+Backspace · 3 fingers →")
-            opacity: barHover.hovered ? 1 : 0
+            opacity: barHover.hovered && rasterLeft.minimizeTarget === "" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
+        }
+        Label {
+            x: root.pad
+            anchors.verticalCenter: parent.verticalCenter
+            visible: rasterLeft.minimizeTarget !== ""
+            text: i18n("Release to minimize")
+            color: root.ink
         }
     }
 
