@@ -2,20 +2,23 @@
 // (design system, principle 10): desk ground #e0e0de, ticks deskdot #c8c8c6 like the wallpaper
 // dots, numbers and pointer mark muted #666666.
 //
-// Right under the top bar, 14 px thick. Zero is the screen edge. The left ruler and the corner
-// top left are drawn by the left bar raster-left (theme/raster/left), in the same surface as
-// the bar, so the ruler is fixed to it (Block 4). This program learns where they end
-// (geometry() with a tall rectangle) and starts its scale right of them.
+// Right under the top bar, 16 px thick (20 device px at 125 %: one step of the dot grid, so
+// the paper's corner falls on whole device pixels). The left ruler and the corner top left are
+// drawn by the left bar raster-left (theme/raster/left), in the same surface as the bar, so the
+// ruler is fixed to it (Block 4). This program learns where they end (geometry() with a tall
+// rectangle) and starts its scale right of them.
 //
-// The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines up
-// with the wallpaper grid, which is rendered in device pixels from the screen edge: a tick
-// every 10 device px, a dot every 20. Tick lengths (3/6/9), thickness (14), font and the
-// pointer mark stay in logical px; the mark is snapped to the device pixel under the pointer.
-// Every line is one device pixel wide.
+// Zero is the paper's corner, like on arndrath.com: the right edge of the left ruler. It moves
+// with the left bar (the bar's width is a whole number of grid steps, so the ticks stay on the
+// dots). The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines
+// up with the wallpaper grid, which is rendered in device pixels from the same corner: a tick
+// every 10 device px, a dot every 20, a line at 0. Tick lengths (3/6/9), thickness (16), font
+// and the pointer mark stay in logical px; the mark is snapped to the device pixel under the
+// pointer. Every line is one device pixel wide.
 //
 // The ruler is two layer-shell surfaces:
 //
-//   reserve  bottom layer, exclusive zone 14 px, plain desk. It takes the place: KWin arranges
+//   reserve  bottom layer, exclusive zone 16 px, plain desk. It takes the place: KWin arranges
 //            the top layer first (top bar, the kitty side, raster-left with the left ruler) and
 //            the bottom layer after it, so the reserve sits below the top bar, right of the left
 //            ruler and ends at the right side when it is open. Windows end flush with it
@@ -55,7 +58,7 @@
 
 namespace {
 
-constexpr int THICKNESS = 14;                       // logical px
+constexpr int THICKNESS = 16;                       // logical px (20 device px at 125 %)
 constexpr const char *SCREEN_NAME = "eDP-1";        // only the built-in screen for now
 constexpr const char *SERVICE = "org.raster.Rulers";
 constexpr const char *PATH = "/rulers";
@@ -215,20 +218,21 @@ private:
         // Numbers stay clear of the short ticks: their baseline is 1 px above them.
         const int baseline = (m_edge == Top ? dev.height() : dev.width()) - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
 
-        // l: device pixel from the screen edge; at: device pixel in this surface. KWin puts the
-        // surface origin on the device pixel qRound(start * dpr).
+        // v: device pixel from the paper's corner (zero); at: device pixel in this surface. KWin
+        // puts the surface origin on the device pixel qRound(start * dpr).
         const int origin = qRound(start() * dpr);
-        const int corner = qRound(cornerEnd() * dpr);
+        const int zero = qRound(cornerEnd() * dpr);                  // the corner ends here: 0
         const int length = m_edge == Top ? dev.width() : dev.height();
-        for (int l = (origin + 9) / 10 * 10; l < origin + length; l += 10) {
-            if (l == 0 || (m_edge == Top && l < corner)) continue;   // corner stays empty
+        for (int v = 0; zero + v < origin + length; v += 10) {      // left of zero: the corner, empty
+            const int l = zero + v;
+            if (l < origin) continue;
             const int at = l - origin;
-            const int len = qRound(tickLength(l) * dpr);           // length in logical px
+            const int len = qRound(tickLength(v) * dpr);           // length in logical px
             if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, RULER_TICK);
             else p.fillRect(dev.width() - len, at, len, 1, RULER_TICK);
 
-            if (l % 100) continue;
-            const QString text = QString::number(l);
+            if (v % 100) continue;
+            const QString text = QString::number(v);
             if (m_edge == Top) {
                 p.drawText(at + 1 + gap, baseline, text);
             } else {                                         // reads upwards, ends at the tick

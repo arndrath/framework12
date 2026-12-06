@@ -1,12 +1,12 @@
 # Raster · rulers
 
-Two rulers on the desk (Block 2, design principle 10; until 6 Dec 2026 they were black, part of the frame): top, right under the top bar, and left, at the left edge (or at the left bar's edge while it is open). Since Block 4 (point 12) this program draws **only the top ruler**; the left ruler and the corner top left are drawn by the left bar `raster-left` (`../left/`) in its own surface, so the ruler is fixed to the bar. Both look the same. 14 px thick, opaque desk `#e0e0de`, part of the work surface: the space is reserved, windows end flush with it and nothing covers it.
+Two rulers on the desk (Block 2, design principle 10; until 6 Dec 2026 they were black, part of the frame): top, right under the top bar, and left, at the left edge (or at the left bar's edge while it is open). Since Block 4 (point 12) this program draws **only the top ruler**; the left ruler and the corner top left are drawn by the left bar `raster-left` (`../left/`) in its own surface, so the ruler is fixed to the bar. Both look the same. 16 px thick (20 device px at 125 %, one dot step), opaque desk `#e0e0de`, part of the work surface: the space is reserved, windows end flush with it and nothing covers it.
 
-- the scale counts **device pixels** from the screen edge (1920 × 1200 on the Framework 12 at 125 %), like the wallpaper grid: a dot every 20 device px sits on every second tick and on every hundred mark
-- ticks on the paper edge, deskdot `#c8c8c6` (the tone of the wallpaper dots): every 10 device px 3 px long, every 50 6 px, every 100 9 px (lengths, thickness and font in logical px)
+- the scale counts **device pixels** from the **paper's corner** (0 = right of the left ruler, under the top ruler; 1920 × 1200 on the Framework 12 at 125 %), like arndrath.com and the wallpaper grid: a dot every 20 device px sits on every second tick and on every hundred mark. The 0 moves with the left bar; the bar's width is a whole number of grid steps (16 logical px), so the ticks stay on the dots
+- ticks on the paper edge, deskdot `#c8c8c6` (the tone of the wallpaper dots): a line at 0, every 10 device px 3 px long, every 50 6 px, every 100 9 px (lengths, thickness and font in logical px)
 - numbers every 100 device px, IBM Plex Mono 7 pt, muted `#666666`, next to the long tick, no unit (left ruler: reading upwards)
 - pointer mark: one device pixel wide line across the ruler, muted `#666666` (not black), on the device pixel under the pointer
-- the 14×14 corner is empty and belongs to `raster-left`; the top ruler's scale starts right of it
+- the 16×16 corner is empty and belongs to `raster-left`; the top ruler's scale starts right of it
 - left bar open: the top ruler runs on under the bar from the bar's left edge (no gap while it slides); its scale starts right of the left ruler at the bar's edge
 - **Meta+R** switches both rulers: this program keeps the switch (`~/.config/rasterrulersrc`), the KWin script passes the new state to `raster-left`
 - right side open: the top ruler stays in the background and runs on to the screen edge; the side slides in over it and covers it (the KWin script keeps the side above the ruler). Ending it at the side would let the paper show through while the side is still sliding in.
@@ -24,7 +24,7 @@ Two rulers on the desk (Block 2, design principle 10; until 6 Dec 2026 they were
 
 The top ruler is two layer-shell surfaces:
 
-- **reserve**: bottom layer, exclusive zone 14 px, desk. KWin arranges the top layer first (top bar, the kitty side, `raster-left` with the left ruler and the corner), then the bottom layer, so the reserve sits below the top bar, right of `raster-left`, and ends at the side.
+- **reserve**: bottom layer, exclusive zone 16 px, desk. KWin arranges the top layer first (top bar, the kitty side, `raster-left` with the left ruler and the corner), then the bottom layer, so the reserve sits below the top bar, right of `raster-left`, and ends at the side.
 - **face**: top layer, no zone, over its reserve (the top face runs on to the screen edge, under the side). It draws scale and mark above windows and their shadows (window shadows would darken anything in the bottom layer).
 
 A layer-shell client does not learn where KWin put it or where the pointer is. The KWin script `raster` (`../kwin/`) tells it over D-Bus, keeps free windows out of the strips and owns the shortcut; see `../kwin/README.md`, point 5. Without the script the rulers still reserve their space, but the faces stay hidden and there is no mark.

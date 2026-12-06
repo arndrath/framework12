@@ -1,11 +1,12 @@
 // Raster Left: the left ruler, drawn in the same surface as the bar (Block 4, point 12).
 //
 // The same scale as raster-rulers (theme/raster/rulers): it counts device pixels from the
-// screen's top edge, a tick every 10 device px (lengths 3/6/9 logical px for 10/50/100), a
-// number every 100 in IBM Plex Mono 7 pt reading upwards, every line one device pixel wide,
-// on the desk (design system, principle 10): ground desk, ticks deskdot, numbers and the pointer
-// mark muted. The first 14 logical px from the surface's top are the corner top left: empty,
-// desk (the top ruler starts right of it).
+// paper's corner (zero, right under the corner, like on arndrath.com), a tick every 10 device px
+// (lengths 3/6/9 logical px for 10/50/100) with a line at 0, a number every 100 in IBM Plex
+// Mono 7 pt reading upwards, every line one device pixel wide, on the desk (design system,
+// principle 10): ground desk, ticks deskdot, numbers and the pointer mark muted. The first 16
+// logical px from the surface's top are the corner top left: empty, desk (the top ruler starts
+// right of it).
 //
 // It paints into a texture of exactly its size in device pixels and must sit on a device pixel
 // (QML: x of the bar's width, y 0), so nothing is scaled or blurred.
@@ -24,8 +25,8 @@
 #include <cmath>
 
 // Drawn into an image of whole device pixels and shown 1:1 (nearest, no scaling): the item is
-// exactly as wide as that image, ceil(14 × dpr) device px (18 at 125 %, 14.4 logical px), so
-// nothing is stretched to 17.5 px and blurred. The surface ends where it ends; what lies past
+// exactly as wide as that image, ceil(16 × dpr) device px (20 at 125 %: one step of the dot
+// grid, whole device pixels), so nothing is stretched and blurred. The surface ends where it ends; what lies past
 // its edge is cut by KWin, as with raster-rulers.
 class RulerItem : public QQuickItem
 {
@@ -40,7 +41,7 @@ class RulerItem : public QQuickItem
     Q_PROPERTY(qreal deviceWidth READ deviceWidth NOTIFY changed)
 
 public:
-    static constexpr int THICKNESS = 14;            // logical px, like raster-rulers
+    static constexpr int THICKNESS = 16;            // logical px, like raster-rulers
 
     explicit RulerItem(QQuickItem *parent = nullptr)
         : QQuickItem(parent)
@@ -132,13 +133,13 @@ private:
         // Numbers stay clear of the short ticks: their baseline is 1 px left of them.
         const int baseline = dev.width() - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
         const int origin = qRound(m_origin * dpr);           // device px from the screen's top
-        const int first = origin + corner(dpr);              // below the corner
-        for (int l = (first + 9) / 10 * 10; l < origin + dev.height(); l += 10) {
-            const int at = l - origin;
-            const int len = qRound(tickLength(l) * dpr);
+        const int zero = origin + corner(dpr);               // the paper's top: 0, below the corner
+        for (int v = 0; zero + v < origin + dev.height(); v += 10) {
+            const int at = zero + v - origin;
+            const int len = qRound(tickLength(v) * dpr);
             p.fillRect(dev.width() - len, at, len, 1, QColor(0xc8, 0xc8, 0xc6));   // deskdot
-            if (l % 100) continue;
-            const QString text = QString::number(l);
+            if (v % 100) continue;
+            const QString text = QString::number(v);
             p.save();                                        // reads upwards, ends at the tick
             p.translate(baseline, at + 1 + gap + fm.horizontalAdvance(text));
             p.rotate(-90);

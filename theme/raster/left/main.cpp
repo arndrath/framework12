@@ -9,7 +9,7 @@
 // The content is QML (qml/Main.qml): the bar (qml/Bar.qml: the user's programs at the top with
 // their windows, then all windows as layers in stacking order) and the left ruler at its right
 // edge (ruler.h). The ruler lives in the same surface, so it is fixed to the bar. Closed, the
-// surface is only the ruler, 14 px wide at the screen edge, with the corner top left; open, it
+// surface is only the ruler, 16 px wide at the screen edge, with the corner top left; open, it
 // is bar + ruler, and its zone is their width. With the rulers off (Meta+R) or in tablet mode:
 // closed = no surface. The KWin effect "rasterslide" tells the two apart by width. Live
 // previews float right of it in a second surface (qml/Preview.qml), only while one is hovered.
@@ -108,7 +108,8 @@ constexpr const char *SCREEN_NAME = "eDP-1";        // only the built-in screen 
 constexpr const char *SERVICE = "org.raster.Left";
 constexpr const char *PATH = "/left";
 constexpr const char *IFACE = "org.raster.Left";
-constexpr int DEFAULT_WIDTH = 280;                  // logical px
+constexpr int DEFAULT_WIDTH = 288;                  // logical px (360 device px at 125 %)
+constexpr int GRID = 16;                            // logical px: one step of the dot grid (20 device px at 125 %)
 constexpr int PREVIEW_WIDTH = 320;                  // logical px, the floating preview column
 
 // Programs at the top. The four defaults show the job they do, translated; any other program
@@ -177,7 +178,10 @@ public:
         : m_settings(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/rasterleftrc"),
                      QSettings::IniFormat)
     {
+        // A whole number of grid steps: the paper's corner (the rulers' zero) moves with the bar
+        // and stays on the dots of the wallpaper.
         m_width = qBound(160, m_settings.value(QStringLiteral("Bar/Width"), DEFAULT_WIDTH).toInt(), 640);
+        m_width = qRound(m_width / double(GRID)) * GRID;
         QStringList defaults;
         for (const Role &r : ROLES) defaults << QLatin1String(r.app);
         m_apps = m_settings.value(QStringLiteral("Tools/Apps"), defaults).toStringList();

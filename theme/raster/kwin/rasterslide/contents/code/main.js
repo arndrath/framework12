@@ -6,7 +6,7 @@
 //    instead of jumping. The left ruler is part of the bar's surface (raster-left draws it at
 //    the bar's right edge), so it travels with the bar by itself.
 //
-// raster-left has two shapes, each a window of its own: the ruler alone (14 px wide, at the
+// raster-left has two shapes, each a window of its own: the ruler alone (16 px wide, at the
 // screen edge) while the bar is closed, and bar + ruler while it is open. Opening closes the
 // narrow one and adds the wide one, closing the other way round. The wide one slides so that
 // its ruler starts or ends exactly where the narrow one is; the narrow one vanishes at once
@@ -102,7 +102,7 @@ function isRuler(w) { return w.windowClass.split(" ")[0] === "raster-rulers"; }
 
 // The top ruler (raster-rulers: face and reserve, both of window type dock) comes and goes
 // vertically: it slides up under the bar above it when it goes (tablet mode, Meta+R, full
-// screen) and down from under it when it comes. The windows below glide along with the 14 px
+// screen) and down from under it when it comes. The windows below glide along with the 16 px
 // the ruler's zone gives or takes. If KWin moves a ruler while it slides (its place right of the
 // left ruler is only known once raster-left is back), it keeps sliding from where it is painted,
 // at its new x.
