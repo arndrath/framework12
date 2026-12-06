@@ -4,7 +4,9 @@
 // light. Text in the bar's type scale (Glass TTY 16 px), small print IBM Plex Mono 10 px
 // capitals, quiet. Red only for an error that needs attention now.
 //
-//   label "Widgets"   right click (also on a widget): show or hide each widget
+//   label "Widgets"   right click (also on a widget or the free part of the bar): show or
+//                     hide each widget. A widget with nothing to show (no player, no
+//                     transfers) is not there at all; none: no label either.
 //   a widget          drag it up or down to change the order
 // Order and hidden ones: ~/.config/rasterleftrc, [Widgets] Order / Hidden (rasterLeft.widgets).
 //
@@ -16,7 +18,7 @@
 //            files (from the panel icon, which reads them inside plasmashell). Per transfer the
 //            file, under it percent · done / total · speed, the progress as a fine line. Click:
 //            the destination folder. A failed one: its small print in red until Plasma lets it
-//            go. No panel icon: "No transfers", nothing else.
+//            go. Nothing running (or no panel icon): the widget is not there.
 //
 // "bar" is Bar.qml (colours, sizes, menu); "rasterLeft" the C++ object.
 import QtQuick
@@ -68,6 +70,7 @@ Column {
     // ---- label --------------------------------------------------------------------------------
     Item {
         id: label
+        visible: widgetColumn.height > 0
         width: parent.width; height: widgets.bar.rowHeight
         property alias mouseArea: labelArea
         Text {
@@ -131,7 +134,9 @@ Column {
                 id: holder
                 required property var modelData
                 width: widgetColumn.width
-                height: loader.height
+                // only with something to show
+                visible: !!loader.item && loader.item.present === true
+                height: visible ? loader.height : 0
                 readonly property bool lifted: widgetDrag.moved && widgetDrag.id === modelData.id
                 z: lifted ? 2 : 1
                 opacity: lifted ? 0.6 : 1
@@ -166,15 +171,7 @@ Column {
             width: widgets.width
             // running or paused, and failed ones Plasma still shows; finished ones go
             readonly property var list: rasterLeft.transfers.filter(j => j.state === 1 || j.state === 2 || (j.error && !j.done))
-
-            Item {
-                visible: t.list.length === 0
-                width: parent.width; height: widgets.bar.rowHeight
-                Small {
-                    x: widgets.bar.pad; anchors.verticalCenter: parent.verticalCenter
-                    text: i18n("No transfers")
-                }
-            }
+            readonly property bool present: list.length > 0
             Repeater {
                 model: t.list
                 delegate: Item {
@@ -246,7 +243,8 @@ Column {
         Item {
             id: m
             width: widgets.width
-            height: player ? 8 + 32 + 24 : widgets.bar.rowHeight
+            height: 8 + 32 + 24
+            readonly property bool present: !!player
 
             Mpris.Mpris2Model { id: mpris }
             readonly property var player: mpris.currentPlayer
@@ -260,12 +258,6 @@ Column {
                 interval: 1000
                 repeat: true
                 onTriggered: m.player.updatePosition()
-            }
-
-            Small {
-                visible: !m.player
-                x: widgets.bar.pad; anchors.verticalCenter: parent.verticalCenter
-                text: i18n("Nothing playing")
             }
 
             // cover, and next to it title and small print, close together

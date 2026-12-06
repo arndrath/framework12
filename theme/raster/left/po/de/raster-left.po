@@ -47,17 +47,11 @@ msgstr "%1 ausblenden"
 msgid "Show %1"
 msgstr "%1 einblenden"
 
-msgid "Nothing playing"
-msgstr "Nichts läuft"
-
 msgid "Release to minimize"
 msgstr "Loslassen zum Minimieren"
 
 msgid "Transfers"
 msgstr "Übertragungen"
-
-msgid "No transfers"
-msgstr "Keine Übertragungen"
 
 msgid "%1 file"
 msgid_plural "%1 files"
@@ -72,3 +66,9 @@ msgstr "Angehalten"
 
 msgid "%1/s"
 msgstr "%1/s"
+
+msgid "Show + for new windows"
+msgstr "+ für neue Fenster zeigen"
+
+msgid "Hide + for new windows"
+msgstr "+ für neue Fenster ausblenden"
