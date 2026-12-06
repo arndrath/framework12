@@ -26,10 +26,6 @@ Rectangle {
     readonly property color quiet: "#8a8a8a"     // topmuted
     readonly property color quieter: "#5a5a5a"
     readonly property color line: "#262626"     // topline
-    // the hovered row with a preview is paper, like the column beside it
-    readonly property color paper: "#f4f4f2"
-    readonly property color paperInk: "#111111"
-    readonly property color paperQuiet: "#666666"
     readonly property int pad: 16
     readonly property int rowHeight: 28
     readonly property int subHeight: 24
@@ -48,16 +44,6 @@ Rectangle {
         width: 1
         color: root.line
         z: 10
-    }
-    // ...not beside the paper row: there row, ruler and preview are one sheet
-    property Item sheetRow: null
-    Rectangle {
-        visible: root.sheetRow !== null
-        z: 11
-        x: root.width - 1; width: 1
-        y: root.sheetRow ? root.sheetRow.mapToItem(root, 0, 0).y : 0
-        height: root.sheetRow ? root.sheetRow.height : 0
-        color: root.paper
     }
 
     // A window's title without the program's name at its end ("Downloads — Dolphin" ->
@@ -188,13 +174,9 @@ Rectangle {
         property bool plus: false                // "+" on hover (programs at the top)
         property bool pinnable: false            // pin on hover (layers)
         property bool pinned: false
-        property bool previewable: false          // has windows to preview: paper on hover
         readonly property bool hovered: mouse.containsMouse
-        readonly property bool paper: previewable && rowHovered
-        onPaperChanged: if (paper) root.sheetRow = entry; else if (root.sheetRow === entry) root.sheetRow = null
-        Component.onDestruction: if (root.sheetRow === entry) root.sheetRow = null
-        readonly property color inkHere: paper ? root.paperInk : root.ink
-        readonly property color quietHere: paper ? root.paperQuiet : root.quiet
+        readonly property color inkHere: root.ink
+        readonly property color quietHere: root.quiet
         // the row or one of its buttons (they take the hover from the row's own mouse area)
         readonly property bool rowHovered: mouse.containsMouse || plusMouse.containsMouse || pinMouse.containsMouse
         property alias mouseArea: mouse
@@ -204,11 +186,6 @@ Rectangle {
         width: parent ? parent.width : 0
         height: root.rowHeight
 
-        Rectangle {                              // paper; no corners, no shadow
-            anchors.fill: parent
-            visible: entry.paper
-            color: root.paper
-        }
         // dotted = there but not visible (minimised)
         Column {
             visible: entry.minimized
@@ -234,7 +211,7 @@ Rectangle {
             id: word
             anchors { left: glyph.right; leftMargin: glyph.visible ? 8 : 0
                       right: hintText.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            color: entry.paper ? root.paperInk : entry.hovered || entry.bright ? root.ink : root.quiet
+            color: entry.hovered || entry.bright ? root.ink : root.quiet
             font.family: root.entryFont
             font.pixelSize: entry.height < root.rowHeight ? 14 : 16
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
@@ -285,7 +262,7 @@ Rectangle {
                 readonly property bool on: clicked !== undefined ? clicked : entry.pinned
                 opacity: on || entry.rowHovered ? 1 : 0
                 readonly property color ink: on || pinMouse.containsMouse ? entry.inkHere
-                                                   : entry.paper ? root.paperQuiet : root.quieter
+                                                   : root.quieter
                 // rows: [first, last] column of the mask
                 readonly property var mask: [[5, 11], [5, 11], [6, 10], [6, 10], [6, 10], [6, 10], [6, 10],
                                              [5, 11], [4, 12], [3, 13], [3, 13], [8, 8], [8, 8], [8, 8], [8, 8], [8, 8]]
@@ -422,7 +399,6 @@ Rectangle {
                             text: tool.modelData.label
                             icon: tool.modelData.icon || ""
                             plus: true
-                            previewable: tool.own.length > 0
                             bright: tool.own.some(w => w.active)
                             onHoveredChanged: hovered ? root.hovering(head, tool.own) : root.leaving(head)
                             onPlusClicked: rasterLeft.launchNew(tool.modelData.app)
@@ -452,7 +428,6 @@ Rectangle {
                                 height: root.subHeight
                                 indent: root.iconSize + 8
                                 text: root.shortTitle(modelData.title, modelData.appName)
-                                previewable: true
                                 bright: modelData.active
                                 minimized: modelData.minimized
                                 onHoveredChanged: hovered ? root.hovering(sub, [modelData]) : root.leaving(sub)
@@ -533,7 +508,6 @@ Rectangle {
                         Entry {
                             id: row
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
-                            previewable: true
                             bright: layer.isActive
                             minimized: layer.model.IsMinimized === true
                             pinnable: true

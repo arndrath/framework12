@@ -21,7 +21,5 @@ Item {
         origin: rasterLeft.surfaceY
         mark: rasterLeft.markY
         blank: rasterLeft.fullScreen
-        paperFrom: rasterLeft.paperFrom          // where the preview column is: one sheet with it
-        paperTo: rasterLeft.paperTo
     }
 }

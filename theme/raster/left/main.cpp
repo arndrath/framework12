@@ -126,9 +126,6 @@ class Left : public QObject
     Q_PROPERTY(QStringList pins READ pins NOTIFY pinsChanged)          // pinned window ids
     Q_PROPERTY(bool canConstrain READ canConstrain NOTIFY stackChanged)
     Q_PROPERTY(QVariantList previewItems READ previewItems NOTIFY previewChanged)   // for Preview.qml
-    // where the preview column is, logical px from the surface's top (the ruler turns paper there)
-    Q_PROPERTY(qreal paperFrom READ paperFrom NOTIFY previewChanged)
-    Q_PROPERTY(qreal paperTo READ paperTo NOTIFY previewChanged)
 
 public:
     Left()
@@ -257,13 +254,11 @@ public:
         int top = m_surface.y() + int(y);
         top = qBound(m_surface.y(), top, sg.y() + sg.height() - h);
         LS *ls = LS::get(m_preview.get());
-        // right of the bar and its ruler: they are one strip of frame
-        ls->setMargins(QMargins(m_surface.x() + m_surface.width() - sg.x(), top - sg.y(), 0, 0));
+        // at the bar's edge: on its height it covers the left ruler
+        ls->setMargins(QMargins(m_surface.x() + m_width - sg.x(), top - sg.y(), 0, 0));
         ls->setDesiredSize(QSize(PREVIEW_WIDTH, h));
         m_preview->resize(PREVIEW_WIDTH, h);
         m_previewItems = items;
-        m_paperFrom = top - m_surface.y();
-        m_paperTo = m_paperFrom + h;
         Q_EMIT previewChanged();
         m_preview->show();
     }
@@ -272,14 +267,11 @@ public:
     {
         if (m_previewItems.isEmpty() && (!m_preview || !m_preview->isVisible())) return;
         m_previewItems.clear();
-        m_paperFrom = m_paperTo = 0;
         Q_EMIT previewChanged();                     // QML ends the streams first
         if (m_preview) m_preview->hide();
     }
 
     QVariantList previewItems() const { return m_previewItems; }
-    qreal paperFrom() const { return m_paperFrom; }
-    qreal paperTo() const { return m_paperTo; }
 
 public Q_SLOTS:
     Q_SCRIPTABLE void toggle() { setOpen(!m_open); }
@@ -568,7 +560,6 @@ private:
     QJsonObject m_request;
     QRect m_surface;
     QVariantList m_previewItems;
-    qreal m_paperFrom = 0, m_paperTo = 0;
     bool m_open = false;
     bool m_tablet = false;
     bool m_rulers = true;
