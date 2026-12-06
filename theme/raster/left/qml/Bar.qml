@@ -3,12 +3,16 @@
 // translated with KI18n (po/).
 //
 //   top       the user's programs (Files, Internet, Mail, Passwords to start with), each with
-//             its open windows as indented rows under it; "+" on hover opens a new window.
+//             its open windows as indented rows under it; "+" on hover opens a new window
+//             (only for programs where more than one window makes sense; right click switches).
 //             Add (right click on a window, or drop a .desktop file / launcher entry), remove
 //             (drag it out of the bar, or right click), reorder (drag).
 //   Windows   all windows as layers, in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//             A window dragged onto the bar is minimised: a line shows where it will go.
 //   Widgets   simple functions under the windows: media (Widgets.qml).
+//   Only what is there shows: no windows, no "Windows"; no widget with something to show, no
+//   "Widgets". Right click on the free part of the bar: the widget menu (show / hide).
 //   preview   live previews of the hovered entry float right of the bar (Preview.qml).
 //
 // "rasterLeft" is the C++ object (main.cpp).
@@ -402,13 +406,17 @@ Rectangle {
                             id: head
                             text: tool.modelData.label
                             icon: tool.modelData.icon || ""
-                            plus: true
+                            plus: tool.modelData.plus === true
                             bright: tool.own.some(w => w.active)
                             onHoveredChanged: hovered ? root.hovering(head, tool.own) : root.leaving(head)
                             onPlusClicked: rasterLeft.launchNew(tool.modelData.app)
                             onClicked: button => {
                                 if (button === Qt.RightButton) {
-                                    menu.openAt(head, [{ text: i18n("Remove from sidebar"), run: () => rasterLeft.removeTool(tool.modelData.app) }])
+                                    const app = tool.modelData.app
+                                    menu.openAt(head, [
+                                        tool.modelData.plus ? { text: i18n("Hide + for new windows"), run: () => rasterLeft.setToolPlus(app, false) }
+                                                            : { text: i18n("Show + for new windows"), run: () => rasterLeft.setToolPlus(app, true) },
+                                        { text: i18n("Remove from sidebar"), run: () => rasterLeft.removeTool(app) }])
                                 } else if (button === Qt.LeftButton && !toolDrag.moved) {
                                     if (tool.own.length) root.activate(tool.own[0])   // the one in front
                                     else rasterLeft.launch(tool.modelData.app)
@@ -466,10 +474,11 @@ Rectangle {
 
             Item { width: 1; height: root.pad }
 
-            // 2. Windows, as layers
-            Label { x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
+            // 2. Windows, as layers (only if there are any)
+            Label { visible: root.wins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Item {
                 id: layers
+                visible: root.wins.length > 0
                 width: parent.width
                 height: root.wins.length * root.rowHeight
 
@@ -493,6 +502,8 @@ Rectangle {
                             return r
                         }
                         visible: rank >= 0
+                        // dragged onto the bar: about to be minimised
+                        opacity: rasterLeft.minimizeTarget === wid ? 0.5 : 1
                         width: layers.width
                         height: root.rowHeight
                         z: held ? 2 : 1
@@ -544,6 +555,20 @@ Rectangle {
                     }
                 }
 
+                // A window dragged onto the bar (KWin moves it, the script reports it): a solid
+                // line where it will go when it is released, after the last visible window,
+                // in front of the minimised ones. No card, no box.
+                Rectangle {
+                    readonly property string target: rasterLeft.minimizeTarget
+                    // the dragged window is still in the list (visible): after all visible rows
+                    readonly property int at: target === "" ? -1 : root.wins.filter(w => !w.minimized).length
+                    visible: at >= 0
+                    x: root.pad; width: layers.width - 2 * root.pad; height: 1
+                    y: Math.max(0, at) * root.rowHeight
+                    z: 3
+                    color: root.ink
+                }
+
                 // The active line: solid, on the left edge of the active layer. When another
                 // window becomes active, the line glides from where it is to that layer, while
                 // the layer itself rises to the top: the line catches it on its way. It appears
@@ -562,10 +587,22 @@ Rectangle {
                 }
             }
 
-            Item { width: 1; height: root.pad }
+            Item { visible: root.wins.length > 0; width: 1; height: root.pad }
 
-            // 3. Widgets (Widgets.qml)
-            Widgets { bar: root }
+            // 3. Widgets (Widgets.qml), only those with something to show
+            Widgets { id: widgetSection; bar: root }
+        }
+
+        // Right click on the free part of the bar: show or hide widgets (their label may be
+        // gone when none has anything to show).
+        MouseArea {
+            id: freeArea
+            property alias mouseArea: freeArea
+            y: column.height
+            width: flick.width
+            height: Math.max(0, flick.height - column.height)
+            acceptedButtons: Qt.RightButton
+            onClicked: widgetSection.menuFor(freeArea)
         }
     }
 
@@ -700,8 +737,15 @@ Rectangle {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
             text: i18n("Meta+Backspace · 3 fingers →")
-            opacity: barHover.hovered ? 1 : 0
+            opacity: barHover.hovered && rasterLeft.minimizeTarget === "" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
+        }
+        Label {
+            x: root.pad
+            anchors.verticalCenter: parent.verticalCenter
+            visible: rasterLeft.minimizeTarget !== ""
+            text: i18n("Release to minimize")
+            color: root.ink
         }
     }
 

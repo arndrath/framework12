@@ -4,7 +4,9 @@
 // light. Text in the bar's type scale (Glass TTY 16 px), small print IBM Plex Mono 10 px
 // capitals, quiet. Red only for an error that needs attention now.
 //
-//   label "Widgets"   right click (also on a widget): show or hide each widget
+//   label "Widgets"   right click (also on a widget or the free part of the bar): show or
+//                     hide each widget. A widget with nothing to show (no player, no
+//                     transfers) is not there at all; none: no label either.
 //   a widget          drag it up or down to change the order
 // Order and hidden ones: ~/.config/rasterleftrc, [Widgets] Order / Hidden (rasterLeft.widgets).
 //
@@ -12,6 +14,11 @@
 //   media    the player KDE would pick (MPRIS, any player: music, video, Firefox): small cover,
 //            title, artist and source, previous / play-pause / next, the position as a fine
 //            line. Click on the title: the player to the front. Hover: position / length.
+//   transfers  KDE's running jobs: copies and moves in Dolphin, KIO downloads, KDE Connect
+//            files (from the panel icon, which reads them inside plasmashell). Per transfer the
+//            file, under it percent · done / total · speed, the progress as a fine line. Click:
+//            the destination folder. A failed one: its small print in red until Plasma lets it
+//            go. Nothing running (or no panel icon): the widget is not there.
 //
 // "bar" is Bar.qml (colours, sizes, menu); "rasterLeft" the C++ object.
 import QtQuick
@@ -23,7 +30,7 @@ Column {
     required property Item bar
     width: parent ? parent.width : 0
 
-    readonly property var names: ({ media: i18n("Media") })
+    readonly property var names: ({ media: i18n("Media"), transfers: i18n("Transfers") })
     readonly property var shownList: rasterLeft.widgets.filter(w => w.shown)
 
     // right click: show or hide each widget
@@ -63,6 +70,7 @@ Column {
     // ---- label --------------------------------------------------------------------------------
     Item {
         id: label
+        visible: widgetColumn.height > 0
         width: parent.width; height: widgets.bar.rowHeight
         property alias mouseArea: labelArea
         Text {
@@ -126,7 +134,9 @@ Column {
                 id: holder
                 required property var modelData
                 width: widgetColumn.width
-                height: loader.height
+                // only with something to show
+                visible: !!loader.item && loader.item.present === true
+                height: visible ? loader.height : 0
                 readonly property bool lifted: widgetDrag.moved && widgetDrag.id === modelData.id
                 z: lifted ? 2 : 1
                 opacity: lifted ? 0.6 : 1
@@ -146,7 +156,82 @@ Column {
                 Loader {
                     id: loader
                     width: parent.width
-                    sourceComponent: holder.modelData.id === "media" ? media : null
+                    sourceComponent: holder.modelData.id === "media" ? media
+                                   : holder.modelData.id === "transfers" ? transfers : null
+                }
+            }
+        }
+    }
+
+    // ---- transfers ----------------------------------------------------------------------------
+    Component {
+        id: transfers
+        Column {
+            id: t
+            width: widgets.width
+            // running or paused, and failed ones Plasma still shows; finished ones go
+            readonly property var list: rasterLeft.transfers.filter(j => j.state === 1 || j.state === 2 || (j.error && !j.done))
+            readonly property bool present: list.length > 0
+            Repeater {
+                model: t.list
+                delegate: Item {
+                    id: job
+                    required property var modelData
+                    readonly property var j: modelData
+                    readonly property bool failed: !!j.error
+                    readonly property real share: j.total > 0 ? Math.min(1, j.processed / j.total) : Math.min(1, (j.percent || 0) / 100)
+                    width: t.width
+                    height: 3 * widgets.bar.unit           // title, small print, line
+
+                    // the file: the source's name, or what the job calls itself
+                    function fileName() {
+                        const src = decodeURIComponent(String(j.source || "")).replace(/\/+$/, "")
+                        const name = src.slice(src.lastIndexOf("/") + 1)
+                        return j.files > 1 ? i18np("%1 file", "%1 files", j.files) : (name || j.summary || j.app)
+                    }
+                    function size(b) { return Qt.locale().formattedDataSize(b, 1, Locale.DataSizeTraditionalFormat) }
+
+                    MouseArea {
+                        id: jobArea
+                        anchors { fill: parent; leftMargin: widgets.bar.pad; rightMargin: widgets.bar.pad }
+                        hoverEnabled: true
+                        cursorShape: job.j.dest ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: if (job.j.dest) rasterLeft.openFolderOf(job.j.dest)
+                    }
+                    Text {
+                        x: widgets.bar.pad; y: 7
+                        width: parent.width - 2 * widgets.bar.pad
+                        text: job.fileName()
+                        color: jobArea.containsMouse ? widgets.bar.ink : widgets.bar.quiet
+                        font.family: widgets.bar.entryFont
+                        font.pixelSize: widgets.bar.entrySize
+                        elide: Text.ElideMiddle
+                    }
+                    Small {
+                        x: widgets.bar.pad; y: 26
+                        width: parent.width - 2 * widgets.bar.pad
+                        color: job.failed ? "#d71921" : widgets.bar.quieter
+                        text: job.failed ? [i18n("Failed"), job.j.app].filter(x => !!x).join(" · ")
+                            : [job.j.state === 2 ? i18n("Paused") : "",
+                               Math.round(job.share * 100) + " %",
+                               job.j.total > 0 ? job.size(job.j.processed) + " / " + job.size(job.j.total) : "",
+                               job.j.state === 1 && job.j.speed > 0 ? i18n("%1/s", job.size(job.j.speed)) : ""].filter(x => !!x).join(" · ")
+                    }
+                    // the progress: a fine line, done part topink while it runs
+                    Item {
+                        id: jobLine
+                        visible: !job.failed
+                        x: widgets.bar.pad; y: 43
+                        width: parent.width - 2 * widgets.bar.pad
+                        readonly property real px: 1 / widgets.bar.dpr
+                        height: px
+                        Rectangle { width: parent.width; height: jobLine.px; color: widgets.bar.line }
+                        Rectangle {
+                            width: Math.round(parent.width * job.share * widgets.bar.dpr) / widgets.bar.dpr
+                            height: jobLine.px
+                            color: job.j.state === 1 ? widgets.bar.ink : widgets.bar.quiet
+                        }
+                    }
                 }
             }
         }
@@ -158,7 +243,8 @@ Column {
         Item {
             id: m
             width: widgets.width
-            height: player ? 8 + 32 + 24 : widgets.bar.rowHeight
+            height: 8 + 32 + 24
+            readonly property bool present: !!player
 
             Mpris.Mpris2Model { id: mpris }
             readonly property var player: mpris.currentPlayer
@@ -172,12 +258,6 @@ Column {
                 interval: 1000
                 repeat: true
                 onTriggered: m.player.updatePosition()
-            }
-
-            Small {
-                visible: !m.player
-                x: widgets.bar.pad; anchors.verticalCenter: parent.verticalCenter
-                text: i18n("Nothing playing")
             }
 
             // cover, and next to it title and small print, close together

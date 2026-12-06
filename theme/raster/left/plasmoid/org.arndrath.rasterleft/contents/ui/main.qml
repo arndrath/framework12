@@ -15,6 +15,13 @@
 // edge, so no glow. While a window is dragged or a full-screen window is up, nothing; in tablet
 // mode raster-left stays closed.
 //
+// Transfers: KDE's jobs (copies in Dolphin, KIO downloads, KDE Connect files) are known only
+// inside plasmashell, which owns org.kde.JobViewServer. This plasmoid lives there, reads them
+// with Plasma's own model (NotificationManager, the one behind Plasma's progress popups) and
+// hands them to raster-left (setTransfers, JSON) for its Transfers widget: on every change, at
+// most twice a second, and again whenever raster-left (re)starts. No panel icon: no transfers
+// in the bar, nothing else.
+//
 // Texts: English, German from the translation (po/de/plasma_applet_org.arndrath.rasterleft.po),
 // following System Settings → Region & Language.
 import QtQuick
@@ -26,6 +33,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as KCoreAddons
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.plasma.workspace.dbus as DBus
+import org.kde.notificationmanager as NotificationManager
 
 PlasmoidItem {
     id: root
@@ -53,6 +61,69 @@ PlasmoidItem {
     readonly property real approach: Number(bar.properties.approach) || 0
 
     KCoreAddons.KUser { id: user }
+
+    // ---- transfers --------------------------------------------------------------------------
+
+    NotificationManager.Notifications {
+        id: jobs
+        showNotifications: false
+        showJobs: true
+        showExpired: true
+        showDismissed: true
+        groupMode: NotificationManager.Notifications.GroupDisabled
+    }
+    // one object per job, read with the model's roles
+    Instantiator {
+        id: jobItems
+        model: jobs
+        delegate: QtObject {
+            required property var model
+            readonly property var job: model.jobDetails
+            readonly property var snapshot: job ? {
+                id: String(model.id !== undefined ? model.id : model.notificationId),
+                app: model.applicationName || "",
+                icon: model.applicationIconName || "",
+                summary: model.summary || "",
+                state: model.jobState,                      // 0 stopped, 1 running, 2 suspended
+                error: model.jobError || 0,
+                percent: model.percentage || 0,
+                processed: job.processedBytes || 0,
+                total: job.totalBytes || 0,
+                speed: job.speed || 0,
+                files: job.totalFiles || 0,
+                source: job.descriptionValue1 || "",
+                dest: String(job.effectiveDestUrl || job.destUrl || ""),
+                done: !!(model.expired || model.dismissed)
+            } : null
+            onSnapshotChanged: sendLater.start()
+        }
+        onObjectAdded: sendLater.start()
+        onObjectRemoved: sendLater.start()
+    }
+    Timer {
+        id: sendLater
+        interval: 500                                 // at most twice a second
+        onTriggered: root.sendTransfers()
+    }
+    property string lastTransfers: ""
+    function sendTransfers(force) {
+        const list = []
+        for (let i = 0; i < jobItems.count; ++i) {
+            const o = jobItems.objectAt(i)
+            if (o && o.snapshot) list.push(o.snapshot)
+        }
+        const json = JSON.stringify(list)
+        if (json === lastTransfers && !force) return
+        lastTransfers = json
+        DBus.SessionBus.asyncCall({ service: "org.raster.Left", path: "/left", iface: "org.raster.Left",
+                                    member: "setTransfers", arguments: [new DBus.string(json)] })
+    }
+    // raster-left started (again): it knows nothing yet
+    DBus.DBusServiceWatcher {
+        busType: DBus.BusType.Session
+        watchedService: "org.raster.Left"
+        onRegisteredChanged: if (registered) root.sendTransfers(true)
+    }
 
     P5Support.DataSource {
         id: exec
