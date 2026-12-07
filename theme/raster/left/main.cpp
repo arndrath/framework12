@@ -562,6 +562,9 @@ public Q_SLOTS:
         savePins();
     }
 
+    // For the KWin script when it (re)loads: tablet mode on? (also the test switch)
+    Q_SCRIPTABLE bool isTablet() const { return m_tablet; }
+
     Q_SCRIPTABLE QString pinState()
     {
         const QJsonObject o{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)},
@@ -647,6 +650,8 @@ private Q_SLOTS:
     {
         if (on == m_tablet) return;
         m_tablet = on;
+        // first the windows (KWin script: maximise and back), while the bar and sides are as before
+        invokeKWinShortcut(on ? QStringLiteral("RasterTabletOn") : QStringLiteral("RasterTabletOff"));
         if (on) setOpen(false);
         apply(false);                                // the ruler goes too
         Q_EMIT rulersChanged();

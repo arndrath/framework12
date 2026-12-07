@@ -315,17 +315,44 @@ function watch(w) {
 
 // The narrow ruler: hidden while the bar slides out over its place (the bar's own ruler
 // arrives there at the end), gone at once when the bar opens (the bar's ruler starts there).
+// Coming or going on its own (tablet mode, Meta+R) it slides in from the left screen edge and
+// out to it, like the top ruler under the bar, and the windows glide along with its zone.
+// raster-left closes the narrow surface before it shows the wide one, so a closing ruler cannot
+// tell yet whether the bar opens: it starts sliding out, and the bar, coming within the same
+// moment, cuts it off (cancel: the closed window is gone at once).
+let narrowOut = null;            // {w, ids, t}: the narrow ruler sliding out
+function edgeSlide(w, opening) {
+    const d = duration();
+    toggledAt = Date.now();
+    toggleDuration = d;
+    toggledSide = "edge";
+    effect.grab(w, opening ? Effect.WindowAddedGrabRole : Effect.WindowClosedGrabRole);
+    if (d <= 0) return null;
+    const away = -(w.x - w.screen.geometry.x + w.width);
+    const ids = animate({ window: w, duration: d, curve: CURVE,
+        animations: [{ type: Effect.Translation, from: { value1: opening ? away : 0, value2: 0 }, to: { value1: opening ? 0 : away, value2: 0 } }] });
+    for (const m of recent.splice(0)) {
+        if (Date.now() - m.t >= 150 || m.w.deleted || isRuler(m.w)) continue;
+        glide(m.w, m.old, remaining());
+    }
+    return ids;
+}
 function narrowAdded(w) {
     const s = slides.left;
     const left = s && s.to !== 0 ? s.start + s.dur - Date.now() : 0;
-    if (Date.now() - wideGone > 200 || left <= 0) return;      // rulers switched on: KWin's usual way
+    if (Date.now() - wideGone > 200 || left <= 0) { edgeSlide(w, true); return; }
     effect.grab(w, Effect.WindowAddedGrabRole);
     animate({ window: w, duration: left, animations: [{ type: Effect.Opacity, from: 0, to: 0 }] });
 }
 function narrowClosed(w) {
     narrowGone = { width: w.width, t: Date.now() };
-    effect.grab(w, Effect.WindowClosedGrabRole);
-    animate({ window: w, duration: 1, animations: [{ type: Effect.Opacity, from: 0, to: 0 }] });
+    const ids = edgeSlide(w, false);
+    if (ids) narrowOut = { w: w, ids: ids, t: Date.now() };
+}
+// The bar opens: the narrow ruler that just went is not sliding out, it is gone.
+function cutNarrow() {
+    if (narrowOut && Date.now() - narrowOut.t < 200) cancel(narrowOut.ids);
+    narrowOut = null;
 }
 
 effects.windowAdded.connect(w => {
@@ -333,6 +360,7 @@ effects.windowAdded.connect(w => {
     if (isRasterLeftCut(w)) { effect.grab(w, Effect.WindowAddedGrabRole); return; }
     if (isRuler(w)) { topSlide(w, true); return; }
     if (isLeftRuler(w)) { narrowAdded(w); return; }
+    if (isLeftBar(w)) cutNarrow();
     const which = sideOf(w);
     if (which) sideToggled(w, true, which);
 });
