@@ -12,7 +12,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `micro/` | micro editor settings + Raster colour scheme |
 | `right-side/` | Kitty panel on the right edge with tabs Terminal / Notizen |
 | `plasmoids/org.arndrath.rastersearch/` | Panel widget: quiet search field that opens KRunner |
-| `plasma-style/` | Plasma Style overlay (metadata + colours) on top of a copy of KDE's Breeze Plasma Style |
+| `plasma-style/` | Plasma Style overlay (metadata, colours, shadowless `panel-background`) on top of a copy of KDE's Breeze Plasma Style |
 | `kwin/` | KWin script + effects: windows make room for the right side and the left bar, which slide in and out; minimised windows slide out to the left (see `kwin/README.md`) |
 | `decoration/` | Window decoration (Aurorae): paper title bar, minimise = arrow to the left, maximise / restore = corners out / in (see `decoration/README.md`) |
 | `rulers/` | Rulers on the desk in the windows' tone (canvas `#f4f4f2` ground, ticks like the grid dots), top and left, with a pointer mark (see `rulers/README.md`) |
@@ -37,11 +37,17 @@ Remove: pick another scheme, then `rm ~/.local/share/color-schemes/Raster.colors
 ```fish
 cp -r /usr/share/plasma/desktoptheme/default ~/.local/share/plasma/desktoptheme/Raster
 cp plasma-style/metadata.json plasma-style/colors ~/.local/share/plasma/desktoptheme/Raster/
+for v in widgets solid/widgets translucent/widgets opaque/widgets
+    gzip -9 -n -c plasma-style/$v/panel-background.svg > ~/.local/share/plasma/desktoptheme/Raster/$v/panel-background.svgz
+end
+systemctl --user restart plasma-plasmashell
 ```
 
 Then **System Settings → Colors & Themes → Plasma Style → Raster**. Remove: pick another style, `rm -r ~/.local/share/plasma/desktoptheme/Raster`.
 
-The SVGs come from KDE's Breeze Plasma Style (LGPL); only the metadata and colours are stored here.
+The SVGs come from KDE's Breeze Plasma Style (LGPL); only the metadata, colours and `panel-background` are stored here. `panel-background` is black with square corners and has no `shadow-*` elements, so the top bar casts no shadow on the ruler. It sits in every variant folder, so Plasma never falls back to Breeze's copy.
+
+Back to Breeze's panel: `for v in widgets solid/widgets translucent/widgets opaque/widgets; cp /usr/share/plasma/desktoptheme/default/$v/panel-background.svgz ~/.local/share/plasma/desktoptheme/Raster/$v/; end; systemctl --user restart plasma-plasmashell`
 
 ## Install (wallpaper)
 
