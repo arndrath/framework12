@@ -1,10 +1,12 @@
 // Raster Left: the left ruler, drawn in the same surface as the bar (Block 4, point 12).
 //
 // The same scale as raster-rulers (theme/raster/rulers): it counts device pixels from the
-// screen's top edge, a tick every 10 device px (lengths 3/6/9 logical px for 10/50/100), a
-// number every 100 in IBM Plex Mono 7 pt reading upwards, every line one device pixel wide,
-// ticks topline, numbers topquiet, the pointer mark topink. The first 14 logical px from the
-// surface's top are the corner top left: empty, black (the top ruler starts right of it).
+// paper's corner (zero, right under the corner, like on arndrath.com), a tick every 10 device px
+// (lengths 3/6/9 logical px for 10/50/100) with a line at 0, a number every 100 in IBM Plex
+// Mono 7 pt reading upwards, every line one device pixel wide, on the desk (design system,
+// principle 10): ground canvas (the windows' tone), ticks deskdot, numbers and the pointer mark muted. The first 16
+// logical px from the surface's top are the corner top left: empty, canvas (the top ruler starts
+// right of it).
 //
 // It paints into a texture of exactly its size in device pixels and must sit on a device pixel
 // (QML: x of the bar's width, y 0), so nothing is scaled or blurred.
@@ -23,8 +25,8 @@
 #include <cmath>
 
 // Drawn into an image of whole device pixels and shown 1:1 (nearest, no scaling): the item is
-// exactly as wide as that image, ceil(14 × dpr) device px (18 at 125 %, 14.4 logical px), so
-// nothing is stretched to 17.5 px and blurred. The surface ends where it ends; what lies past
+// exactly as wide as that image, ceil(16 × dpr) device px (20 at 125 %: one step of the dot
+// grid, whole device pixels), so nothing is stretched and blurred. The surface ends where it ends; what lies past
 // its edge is cut by KWin, as with raster-rulers.
 class RulerItem : public QQuickItem
 {
@@ -33,13 +35,13 @@ class RulerItem : public QQuickItem
     Q_PROPERTY(qreal origin READ origin WRITE setOrigin NOTIFY changed)
     // Pointer position, logical px from the screen's top edge; NaN: no mark.
     Q_PROPERTY(qreal mark READ mark WRITE setMark NOTIFY changed)
-    // Only black (a full-screen window is up): like raster-rulers, which hides its face then.
+    // Only the canvas ground (a full-screen window is up): like raster-rulers, which hides its face then.
     Q_PROPERTY(bool blank READ blank WRITE setBlank NOTIFY changed)
     // Width in logical px that covers whole device pixels (set the item's width to it).
     Q_PROPERTY(qreal deviceWidth READ deviceWidth NOTIFY changed)
 
 public:
-    static constexpr int THICKNESS = 14;            // logical px, like raster-rulers
+    static constexpr int THICKNESS = 16;            // logical px, like raster-rulers
 
     explicit RulerItem(QQuickItem *parent = nullptr)
         : QQuickItem(parent)
@@ -80,10 +82,10 @@ protected:
         if (m_cache.size() != dev || m_cacheDpr != dpr) rebuild(dev, dpr);
 
         QImage img = m_cache;
-        if (m_blank) img.fill(Qt::black);
+        if (m_blank) img.fill(QColor(0xf4, 0xf4, 0xf2));   // canvas
         else if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height()) {
             QPainter p(&img);
-            p.fillRect(0, m_markDevice, dev.width(), 1, QColor(0xf2, 0xf2, 0xf2));   // topink
+            p.fillRect(0, m_markDevice, dev.width(), 1, QColor(0x66, 0x66, 0x66));   // muted pointer mark
         }
         if (!node) {
             node = new QSGSimpleTextureNode;
@@ -116,7 +118,7 @@ private:
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(Qt::black);
+        m_cache.fill(QColor(0xf4, 0xf4, 0xf2));   // canvas, like the windows
         m_cacheDpr = dpr;
 
         QPainter p(&m_cache);
@@ -124,20 +126,20 @@ private:
         font.setPixelSize(qRound(7.0 * 96 / 72 * dpr));     // 7 pt
         font.setHintingPreference(QFont::PreferNoHinting);
         p.setFont(font);
-        p.setPen(QColor(0x5a, 0x5a, 0x5a));                 // topquiet
+        p.setPen(QColor(0x66, 0x66, 0x66));                 // muted
         const QFontMetrics fm(font);
 
         const int gap = qRound(2 * dpr);                     // number <-> long tick
         // Numbers stay clear of the short ticks: their baseline is 1 px left of them.
         const int baseline = dev.width() - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
         const int origin = qRound(m_origin * dpr);           // device px from the screen's top
-        const int first = origin + corner(dpr);              // below the corner
-        for (int l = (first + 9) / 10 * 10; l < origin + dev.height(); l += 10) {
-            const int at = l - origin;
-            const int len = qRound(tickLength(l) * dpr);
-            p.fillRect(dev.width() - len, at, len, 1, QColor(0x26, 0x26, 0x26));   // topline
-            if (l % 100) continue;
-            const QString text = QString::number(l);
+        const int zero = origin + corner(dpr);               // the paper's top: 0, below the corner
+        for (int v = 0; zero + v < origin + dev.height(); v += 10) {
+            const int at = zero + v - origin;
+            const int len = qRound(tickLength(v) * dpr);
+            p.fillRect(dev.width() - len, at, len, 1, QColor(0xc8, 0xc8, 0xc6));   // deskdot
+            if (v % 100) continue;
+            const QString text = QString::number(v);
             p.save();                                        // reads upwards, ends at the tick
             p.translate(baseline, at + 1 + gap + fm.horizontalAdvance(text));
             p.rotate(-90);

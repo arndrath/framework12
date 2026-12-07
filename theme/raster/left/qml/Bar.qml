@@ -573,9 +573,11 @@ Rectangle {
                 // window becomes active, the line glides from where it is to that layer, while
                 // the layer itself rises to the top: the line catches it on its way. It appears
                 // in place when no window was active, and jumps under reduced motion.
+                // Width: the active line of the design system (1.5 px on the website, --uline),
+                // rounded to 2 whole device pixels here so it stays sharp at 125 %.
                 Rectangle {
                     id: activeLine
-                    x: 0; width: 2; height: root.rowHeight
+                    x: 0; width: 2 / root.dpr; height: root.rowHeight
                     z: 3
                     color: root.ink
                     property Item target: null

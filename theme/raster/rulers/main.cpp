@@ -1,19 +1,24 @@
-// Raster rulers (Block 2): the top ruler in the black frame of the Raster desktop.
+// Raster rulers (Block 2): the top ruler of the Raster desktop. It lies on the desk
+// (design system, principle 10) in the windows' tone: canvas ground #f4f4f2, ticks deskdot #c8c8c6 like the wallpaper
+// dots, numbers and pointer mark muted #666666.
 //
-// Right under the top bar, 14 px thick. Zero is the screen edge. The left ruler and the corner
-// top left are drawn by the left bar raster-left (theme/raster/left), in the same surface as
-// the bar, so the ruler is fixed to it (Block 4). This program learns where they end
-// (geometry() with a tall rectangle) and starts its scale right of them.
+// Right under the top bar, 16 px thick (20 device px at 125 %: one step of the dot grid, so
+// the paper's corner falls on whole device pixels). The left ruler and the corner top left are
+// drawn by the left bar raster-left (theme/raster/left), in the same surface as the bar, so the
+// ruler is fixed to it (Block 4). This program learns where they end (geometry() with a tall
+// rectangle) and starts its scale right of them.
 //
-// The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines up
-// with the wallpaper grid, which is rendered in device pixels from the screen edge: a tick
-// every 10 device px, a dot every 20. Tick lengths (3/6/9), thickness (14), font and the
-// pointer mark stay in logical px; the mark is snapped to the device pixel under the pointer.
-// Every line is one device pixel wide.
+// Zero is the paper's corner, like on arndrath.com: the right edge of the left ruler. It moves
+// with the left bar (the bar's width is a whole number of grid steps, so the ticks stay on the
+// dots). The scale counts device pixels (1920 × 1200 on the Framework 12 at 125 %), so it lines
+// up with the wallpaper grid, which is rendered in device pixels from the same corner: a tick
+// every 10 device px, a dot every 20, a line at 0. Tick lengths (3/6/9), thickness (16), font
+// and the pointer mark stay in logical px; the mark is snapped to the device pixel under the
+// pointer. Every line is one device pixel wide.
 //
 // The ruler is two layer-shell surfaces:
 //
-//   reserve  bottom layer, exclusive zone 14 px, plain black. It takes the place: KWin arranges
+//   reserve  bottom layer, exclusive zone 16 px, plain canvas. It takes the place: KWin arranges
 //            the top layer first (top bar, the kitty side, raster-left with the left ruler) and
 //            the bottom layer after it, so the reserve sits below the top bar, right of the left
 //            ruler and ends at the right side when it is open. Windows end flush with it
@@ -53,16 +58,18 @@
 
 namespace {
 
-constexpr int THICKNESS = 14;                       // logical px
+constexpr int THICKNESS = 16;                       // logical px (20 device px at 125 %)
 constexpr const char *SCREEN_NAME = "eDP-1";        // only the built-in screen for now
 constexpr const char *SERVICE = "org.raster.Rulers";
 constexpr const char *PATH = "/rulers";
 constexpr double FIXED = 256.0;                     // D-Bus positions are in 1/256 px
 
-const QColor FRAME(0x00, 0x00, 0x00);               // frame
-const QColor TOPLINE(0x26, 0x26, 0x26);             // ticks
-const QColor TOPQUIET(0x5a, 0x5a, 0x5a);            // numbers
-const QColor TOPINK(0xf2, 0xf2, 0xf2);              // pointer mark
+// The rulers lie on the desk (design system, principle 10) in the windows' tone: canvas ground,
+// ticks like the grid dots.
+const QColor RULER_BG(0xf4, 0xf4, 0xf2);            // canvas, like the windows
+const QColor RULER_TICK(0xc8, 0xc8, 0xc6);          // deskdot, like the wallpaper dots
+const QColor RULER_NUM(0x66, 0x66, 0x66);           // muted
+const QColor RULER_MARK(0x66, 0x66, 0x66);          // muted pointer mark, not black
 
 bool debug() { static const bool d = qEnvironmentVariableIsSet("RASTER_RULERS_DEBUG"); return d; }
 
@@ -72,7 +79,7 @@ using LS = LayerShellQt::Window;
 
 } // namespace
 
-// The reserve: a black strip in the bottom layer that holds the exclusive zone.
+// The reserve: a canvas-coloured strip in the bottom layer that holds the exclusive zone.
 class Reserve : public QRasterWindow
 {
 public:
@@ -99,7 +106,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        QPainter(this).fillRect(QRect(QPoint(), size()), FRAME);
+        QPainter(this).fillRect(QRect(QPoint(), size()), RULER_BG);
     }
 };
 
@@ -173,9 +180,9 @@ protected:
         if (m_markDevice == INT_MIN) return;
         if (m_edge == Top) {
             if (m_markDevice >= device(cornerEnd()) && m_markDevice < dev.width())   // not in the corner
-                p.fillRect(m_markDevice, 0, 1, dev.height(), TOPINK);
+                p.fillRect(m_markDevice, 0, 1, dev.height(), RULER_MARK);
         } else if (m_markDevice >= 0 && m_markDevice < dev.height()) {
-            p.fillRect(0, m_markDevice, dev.width(), 1, TOPINK);
+            p.fillRect(0, m_markDevice, dev.width(), 1, RULER_MARK);
         }
     }
 
@@ -195,7 +202,7 @@ private:
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(FRAME);
+        m_cache.fill(RULER_BG);
         m_cacheDpr = dpr;
         m_cacheStart = start();
         m_cacheCorner = cornerEnd();
@@ -205,27 +212,28 @@ private:
         font.setPixelSize(qRound(7.0 * 96 / 72 * dpr));     // 7 pt
         font.setHintingPreference(QFont::PreferNoHinting);
         p.setFont(font);
-        p.setPen(TOPQUIET);
+        p.setPen(RULER_NUM);
         const QFontMetrics fm(font);
 
         const int gap = qRound(2 * dpr);                     // number <-> long tick
         // Numbers stay clear of the short ticks: their baseline is 1 px above them.
         const int baseline = (m_edge == Top ? dev.height() : dev.width()) - qRound(tickLength(10) * dpr) - qRound(1 * dpr);
 
-        // l: device pixel from the screen edge; at: device pixel in this surface. KWin puts the
-        // surface origin on the device pixel qRound(start * dpr).
+        // v: device pixel from the paper's corner (zero); at: device pixel in this surface. KWin
+        // puts the surface origin on the device pixel qRound(start * dpr).
         const int origin = qRound(start() * dpr);
-        const int corner = qRound(cornerEnd() * dpr);
+        const int zero = qRound(cornerEnd() * dpr);                  // the corner ends here: 0
         const int length = m_edge == Top ? dev.width() : dev.height();
-        for (int l = (origin + 9) / 10 * 10; l < origin + length; l += 10) {
-            if (l == 0 || (m_edge == Top && l < corner)) continue;   // corner stays empty
+        for (int v = 0; zero + v < origin + length; v += 10) {      // left of zero: the corner, empty
+            const int l = zero + v;
+            if (l < origin) continue;
             const int at = l - origin;
-            const int len = qRound(tickLength(l) * dpr);           // length in logical px
-            if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, TOPLINE);
-            else p.fillRect(dev.width() - len, at, len, 1, TOPLINE);
+            const int len = qRound(tickLength(v) * dpr);           // length in logical px
+            if (m_edge == Top) p.fillRect(at, dev.height() - len, 1, len, RULER_TICK);
+            else p.fillRect(dev.width() - len, at, len, 1, RULER_TICK);
 
-            if (l % 100) continue;
-            const QString text = QString::number(l);
+            if (v % 100) continue;
+            const QString text = QString::number(v);
             if (m_edge == Top) {
                 p.drawText(at + 1 + gap, baseline, text);
             } else {                                         // reads upwards, ends at the tick

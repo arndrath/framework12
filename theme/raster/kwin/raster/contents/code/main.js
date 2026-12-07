@@ -49,9 +49,10 @@ function isRightSide(w) {
 }
 
 // raster-left: the left bar with the left ruler at its right edge, in one surface (dock
-// layer). Closed, the surface is the ruler alone, 14 px wide; that one is no side, it only
+// layer). Closed, the surface is the ruler alone, 16 px wide; that one is no side, it only
 // holds the ruler's zone like any panel. With the rulers off, closed = no surface.
 const NARROW = 20;
+const RULER = 16;                // the left ruler's width (raster-left ruler.h THICKNESS)
 function isRasterLeft(w) {
     return w && !w.deleted && w.resourceClass === "raster-left" && w.layer === DOCK_LAYER && !!w.output;
 }
@@ -248,7 +249,7 @@ function reportRulers() {
     }
     if (L) {
         const g = L.frameGeometry;
-        tellRulers("geometry", g.x + g.width - 14, g.y, 14, g.height);
+        tellRulers("geometry", g.x + g.width - RULER, g.y, RULER, g.height);   // the left ruler: the corner ends at its right edge
         callDBus(...LEFT, "surfaceGeometry", fixed(g.x), fixed(g.y), fixed(g.width), fixed(g.height));
     }
 }

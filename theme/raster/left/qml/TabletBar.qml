@@ -176,7 +176,7 @@ Rectangle {
                 Rectangle {
                     visible: tab.on && !tab.waiting
                     anchors { left: word.left; right: word.right; top: word.bottom; topMargin: 3 }
-                    height: 2
+                    height: 2 * root.px          // active line: 1.5 px, rounded to 2 device px
                     color: root.ink
                 }
                 // starting: a fine line wandering under the word (still with reduced motion)
