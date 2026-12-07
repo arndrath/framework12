@@ -4,8 +4,8 @@
 // paper's corner (zero, right under the corner, like on arndrath.com), a tick every 10 device px
 // (lengths 3/6/9 logical px for 10/50/100) with a line at 0, a number every 100 in IBM Plex
 // Mono 7 pt reading upwards, every line one device pixel wide, on the desk (design system,
-// principle 10): ground desk, ticks deskdot, numbers and the pointer mark muted. The first 16
-// logical px from the surface's top are the corner top left: empty, desk (the top ruler starts
+// principle 10): ground canvas (the windows' tone), ticks deskdot, numbers and the pointer mark muted. The first 16
+// logical px from the surface's top are the corner top left: empty, canvas (the top ruler starts
 // right of it).
 //
 // It paints into a texture of exactly its size in device pixels and must sit on a device pixel
@@ -35,7 +35,7 @@ class RulerItem : public QQuickItem
     Q_PROPERTY(qreal origin READ origin WRITE setOrigin NOTIFY changed)
     // Pointer position, logical px from the screen's top edge; NaN: no mark.
     Q_PROPERTY(qreal mark READ mark WRITE setMark NOTIFY changed)
-    // Only the desk ground (a full-screen window is up): like raster-rulers, which hides its face then.
+    // Only the canvas ground (a full-screen window is up): like raster-rulers, which hides its face then.
     Q_PROPERTY(bool blank READ blank WRITE setBlank NOTIFY changed)
     // Width in logical px that covers whole device pixels (set the item's width to it).
     Q_PROPERTY(qreal deviceWidth READ deviceWidth NOTIFY changed)
@@ -82,7 +82,7 @@ protected:
         if (m_cache.size() != dev || m_cacheDpr != dpr) rebuild(dev, dpr);
 
         QImage img = m_cache;
-        if (m_blank) img.fill(QColor(0xe0, 0xe0, 0xde));
+        if (m_blank) img.fill(QColor(0xf4, 0xf4, 0xf2));   // canvas
         else if (m_markDevice != INT_MIN && m_markDevice >= corner(dpr) && m_markDevice < dev.height()) {
             QPainter p(&img);
             p.fillRect(0, m_markDevice, dev.width(), 1, QColor(0x66, 0x66, 0x66));   // muted pointer mark
@@ -118,7 +118,7 @@ private:
     void rebuild(const QSize &dev, qreal dpr)
     {
         m_cache = QImage(dev, QImage::Format_RGB32);
-        m_cache.fill(QColor(0xe0, 0xe0, 0xde));   // desk
+        m_cache.fill(QColor(0xf4, 0xf4, 0xf2));   // canvas, like the windows
         m_cacheDpr = dpr;
 
         QPainter p(&m_cache);
