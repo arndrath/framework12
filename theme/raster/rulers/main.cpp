@@ -1,5 +1,5 @@
 // Raster rulers (Block 2): the top ruler of the Raster desktop. It lies on the desk
-// (design system, principle 10): desk ground #e0e0de, ticks deskdot #c8c8c6 like the wallpaper
+// (design system, principle 10) in the windows' tone: canvas ground #f4f4f2, ticks deskdot #c8c8c6 like the wallpaper
 // dots, numbers and pointer mark muted #666666.
 //
 // Right under the top bar, 16 px thick (20 device px at 125 %: one step of the dot grid, so
@@ -18,7 +18,7 @@
 //
 // The ruler is two layer-shell surfaces:
 //
-//   reserve  bottom layer, exclusive zone 16 px, plain desk. It takes the place: KWin arranges
+//   reserve  bottom layer, exclusive zone 16 px, plain canvas. It takes the place: KWin arranges
 //            the top layer first (top bar, the kitty side, raster-left with the left ruler) and
 //            the bottom layer after it, so the reserve sits below the top bar, right of the left
 //            ruler and ends at the right side when it is open. Windows end flush with it
@@ -64,8 +64,9 @@ constexpr const char *SERVICE = "org.raster.Rulers";
 constexpr const char *PATH = "/rulers";
 constexpr double FIXED = 256.0;                     // D-Bus positions are in 1/256 px
 
-// The rulers lie on the desk (design system, principle 10): desk ground, ticks like the grid dots.
-const QColor RULER_BG(0xe0, 0xe0, 0xde);            // desk
+// The rulers lie on the desk (design system, principle 10) in the windows' tone: canvas ground,
+// ticks like the grid dots.
+const QColor RULER_BG(0xf4, 0xf4, 0xf2);            // canvas, like the windows
 const QColor RULER_TICK(0xc8, 0xc8, 0xc6);          // deskdot, like the wallpaper dots
 const QColor RULER_NUM(0x66, 0x66, 0x66);           // muted
 const QColor RULER_MARK(0x66, 0x66, 0x66);          // muted pointer mark, not black
@@ -78,7 +79,7 @@ using LS = LayerShellQt::Window;
 
 } // namespace
 
-// The reserve: a desk-coloured strip in the bottom layer that holds the exclusive zone.
+// The reserve: a canvas-coloured strip in the bottom layer that holds the exclusive zone.
 class Reserve : public QRasterWindow
 {
 public:
