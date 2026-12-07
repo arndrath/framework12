@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Raster panel: black, square corners, no shadow-* elements (so the panel casts no shadow). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30" viewBox="0 0 60 30">
+  <!-- Frame: 1 px corners and edges around a black centre, corner radius 0 -->
+  <rect id="topleft"     x="0"  y="0"  width="1"  height="1"  fill="#000000"/>
+  <rect id="top"         x="1"  y="0"  width="10" height="1"  fill="#000000"/>
+  <rect id="topright"    x="11" y="0"  width="1"  height="1"  fill="#000000"/>
+  <rect id="left"        x="0"  y="1"  width="1"  height="10" fill="#000000"/>
+  <rect id="center"      x="1"  y="1"  width="10" height="10" fill="#000000"/>
+  <rect id="right"       x="11" y="1"  width="1"  height="10" fill="#000000"/>
+  <rect id="bottomleft"  x="0"  y="11" width="1"  height="1"  fill="#000000"/>
+  <rect id="bottom"      x="1"  y="11" width="10" height="1"  fill="#000000"/>
+  <rect id="bottomright" x="11" y="11" width="1"  height="1"  fill="#000000"/>
+
+  <!-- Content margins as in Breeze (4 px), so the panel's layout stays the same -->
+  <rect id="hint-top-margin"    x="20" y="0"  width="4" height="4" fill="#ff00ff" opacity="0"/>
+  <rect id="hint-bottom-margin" x="20" y="8"  width="4" height="4" fill="#ff00ff" opacity="0"/>
+  <rect id="hint-left-margin"   x="26" y="0"  width="4" height="4" fill="#ff00ff" opacity="0"/>
+  <rect id="hint-right-margin"  x="26" y="8"  width="4" height="4" fill="#ff00ff" opacity="0"/>
+
+  <!-- Floating panel (thick) margins as in Breeze -->
+  <rect id="thick-center"            x="40" y="0"  width="4" height="4" fill="#000000"/>
+  <rect id="thick-hint-top-margin"   x="46" y="0"  width="4" height="8" fill="#800080" opacity="0"/>
+  <rect id="thick-hint-bottom-margin" x="52" y="0" width="4" height="8" fill="#800080" opacity="0"/>
+  <rect id="thick-hint-left-margin"  x="40" y="12" width="8" height="4" fill="#800080" opacity="0"/>
+  <rect id="thick-hint-right-margin" x="50" y="12" width="8" height="4" fill="#800080" opacity="0"/>
+</svg>
