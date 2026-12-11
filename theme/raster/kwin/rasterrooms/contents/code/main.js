@@ -769,7 +769,7 @@ function deserialise(o) {
 // without zoom (minimums kept), in parts of the free paper: {desktop, enabled, area, zoom,
 // fields: [{id, x, y, width, height}]}. The bar asks for something by invoking the shortcut
 // "RasterRoomsRequest"; the script then fetches it (takeRoomsRequest): {op: "in", win} one level
-// in toward that window, {op: "all"}, {op: "dock", win, target, side} next to that window (docked
+// in toward that window, {op: "alone", win} that window alone, {op: "all"}, {op: "dock", win, target, side} next to that window (docked
 // or free), {op: "undock", win} free again, where it was before it docked.
 
 function idOf(w) { return w.internalId.toString(); }
@@ -823,6 +823,7 @@ function request(json) {
     const w = q.win ? byId(q.win) : null;
     if (q.op === "all") zoomTo(null);
     else if (q.op === "in" && w && find(w)) zoomIn(w);
+    else if (q.op === "alone" && w && find(w)) zoomTo([w]);
     else if (q.op === "undock" && w && find(w)) {
         readBack(model);
         const g = floatGeo.get(w);

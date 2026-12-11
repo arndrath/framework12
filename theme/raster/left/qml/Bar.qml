@@ -88,11 +88,18 @@ Rectangle {
     // What the bar shows: only the windows of the current virtual desktop (and those on all
     // desktops), under "Windows" and under the programs. wins keeps them all (the order).
     readonly property var shownWins: wins.filter(w => w.allDesktops || w.desktops.indexOf(root.desktop) >= 0)
-    readonly property var rankOf: {                  // window id -> place in shownWins
+    // On the rooms desktop (KWin script rasterrooms) the minimap shows the docked windows: the
+    // programs at the top show no window rows there, and "Windows" lists only the windows that
+    // are not docked (free or minimised). Elsewhere all is as before.
+    readonly property bool roomsHere: rasterLeft.rooms.enabled === true && rasterLeft.rooms.desktop === desktop
+    readonly property var docked: roomsHere ? (rasterLeft.rooms.fields || []).map(f => f.id) : []
+    readonly property var layerWins: roomsHere ? shownWins.filter(w => docked.indexOf(w.id) < 0) : shownWins
+    readonly property var rankOf: {                  // window id -> place in layerWins
         const r = {}
-        shownWins.forEach((w, n) => r[w.id] = n)
+        layerWins.forEach((w, n) => r[w.id] = n)
         return r
     }
+    property string hoveredApp: ""                   // a program at the top under the pointer: its fields light up
 
     function refresh() {
         const R = TaskManager.AbstractTasksModel
@@ -105,7 +112,7 @@ Rectangle {
             list.push({ row: i, id: String(ids[0]), app: tasks.data(idx, R.AppId) || "",
                         title: tasks.data(idx, Qt.DisplayRole) || "", appName: tasks.data(idx, R.AppName) || "",
                         active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
-                        w: g ? g.width : 16, h: g ? g.height : 10,
+                        w: g ? g.width : 16, h: g ? g.height : 10, icon: tasks.data(idx, Qt.DecorationRole),
                         desktops: (tasks.data(idx, R.VirtualDesktops) || []).map(d => String(d)),
                         allDesktops: tasks.data(idx, R.IsOnAllVirtualDesktops) === true })
         }
@@ -136,6 +143,7 @@ Rectangle {
 
     function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
+    function closeWindow(w) { tasks.requestClose(tasks.index(w.row, 0)) }
 
     // ---- hover previews -----------------------------------------------------------------------
 
@@ -422,7 +430,10 @@ Rectangle {
                             icon: tool.modelData.icon || ""
                             plus: tool.modelData.plus === true
                             bright: tool.own.some(w => w.active)
-                            onHoveredChanged: hovered ? root.hovering(head, tool.own) : root.leaving(head)
+                            onHoveredChanged: {
+                                if (hovered) { root.hovering(head, tool.own); root.hoveredApp = tool.modelData.app }
+                                else { root.leaving(head); if (root.hoveredApp === tool.modelData.app) root.hoveredApp = "" }
+                            }
                             onPlusClicked: rasterLeft.launchNew(tool.modelData.app)
                             onClicked: button => {
                                 if (button === Qt.RightButton) {
@@ -445,9 +456,9 @@ Rectangle {
                                 function onCanceled() { toolDrag.cancel() }
                             }
                         }
-                        // its windows, indented
+                        // its windows, indented (not on the rooms desktop: the minimap shows them)
                         Repeater {
-                            model: tool.own
+                            model: root.roomsHere ? [] : tool.own
                             delegate: Entry {
                                 id: sub
                                 required property var modelData
@@ -494,12 +505,12 @@ Rectangle {
             Minimap { id: minimap; bar: root }
 
             // 3. Windows, as layers (only if there are any)
-            Label { visible: root.shownWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
+            Label { visible: root.layerWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Item {
                 id: layers
-                visible: root.shownWins.length > 0
+                visible: root.layerWins.length > 0
                 width: parent.width
-                height: root.shownWins.length * root.rowHeight
+                height: root.layerWins.length * root.rowHeight
 
                 Repeater {
                     model: tasks
@@ -547,7 +558,7 @@ Rectangle {
                             pinnable: true
                             pinned: layer.pinned
                             onHoveredChanged: {
-                                const w = root.shownWins[layer.rank]
+                                const w = root.layerWins[layer.rank]
                                 if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
                             }
                             onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
@@ -580,7 +591,7 @@ Rectangle {
                 Rectangle {
                     readonly property string target: rasterLeft.minimizeTarget
                     // the dragged window is still in the list (visible): after all visible rows
-                    readonly property int at: target === "" ? -1 : root.shownWins.filter(w => !w.minimized).length
+                    readonly property int at: target === "" ? -1 : root.layerWins.filter(w => !w.minimized).length
                     visible: at >= 0
                     x: root.pad; width: layers.width - 2 * root.pad; height: 1
                     y: Math.max(0, at) * root.rowHeight
@@ -608,7 +619,7 @@ Rectangle {
                 }
             }
 
-            Item { visible: root.shownWins.length > 0; width: 1; height: root.pad }
+            Item { visible: root.layerWins.length > 0; width: 1; height: root.pad }
 
             // 4. Widgets (Widgets.qml), only those with something to show
             Widgets { id: widgetSection; bar: root }
@@ -662,7 +673,7 @@ Rectangle {
             const py = mouse.mapToItem(layers, e.x, e.y).y
             if (!moved && Math.abs(py - pressY) < 6) return
             if (!moved) { moved = true; root.noPreview(); from = item.rank; wid = item.wid }
-            const n = root.shownWins.length
+            const n = root.layerWins.length
             y = Math.max(0, Math.min((n - 1) * root.rowHeight, startY + py - pressY))
             to = Math.round(y / root.rowHeight)
         }
@@ -670,7 +681,7 @@ Rectangle {
             if (moved && wid !== "") {
                 const target = wid
                 // this desktop's windows in their new order, then the others as they are
-                const order = root.shownWins.map(w => w.id).filter(w => w !== target)
+                const order = root.layerWins.map(w => w.id).filter(w => w !== target)
                 order.splice(to, 0, target)
                 for (const w of root.wins) if (order.indexOf(w.id) < 0) order.push(w.id)
                 const top = to === 0

@@ -769,7 +769,7 @@ private:
 public:
     QVariantMap rooms() const { return m_rooms; }
     QRect veil() const { return m_veil; }
-    // The minimap asks rasterrooms for something: {op: "in" | "all" | "dock" | "undock", win,
+    // The minimap asks rasterrooms for something: {op: "in" | "alone" | "all" | "dock" | "undock", win,
     // target, side}. The script fetches it with takeRoomsRequest().
     Q_INVOKABLE void roomsRequest(const QVariantMap &req)
     {
