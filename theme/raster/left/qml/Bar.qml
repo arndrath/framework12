@@ -146,6 +146,7 @@ Rectangle {
     function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
     function closeWindow(w) { tasks.requestClose(tasks.index(w.row, 0)) }
+    function minimizeWindow(w) { if (!w.minimized) tasks.requestToggleMinimized(tasks.index(w.row, 0)) }
 
     // ---- hover previews -----------------------------------------------------------------------
 
