@@ -28,7 +28,7 @@ const ctx = {
     readConfig: (k, d) => d, registerShortcut() {}, callDBus(...a) { const f = a[a.length - 1]; if (typeof f === "function") f(); else if (a[3] === "setRooms") sent.push(JSON.parse(f)); },
     QTimer: class { constructor() { this.timeout = signal(); } start() {} },
     KWin: { MaximizeArea: 2 }, options: {},
-    workspace: { screens: [{ name: "eDP-1", geometry: { x: 0, y: 0, width: 1536, height: 960 } }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
+    workspace: { screens: [{ name: "eDP-1", geometry: { x: 0, y: 0, width: 1248, height: 960 } }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
                  windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(), currentDesktopChanged: signal(),
                  activeWindow: null, raiseWindow() {}, cursorPos: { x: -1, y: -1 },
@@ -249,12 +249,21 @@ let rep = sent[sent.length - 1];
 check("minimap: three fields", rep.fields.map(f => f.id + ":" + [f.x, f.y, f.width, f.height].join(",")).join(" "),
       "A:0,0,0.5,1 B:0.5,0,0.5,0.5 C:0.5,0.5,0.5,0.5");
 check("minimap: the zoom", JSON.stringify(rep.zoom), JSON.stringify({ x: 0.5, y: 0, width: 0.5, height: 1 }));
+check("minimap: no right side", rep.sides.length, 0);
+ctx.workspace.screens[0].geometry.width = 1536;          // the right side takes 288 px
+T.report(true);
+rep = sent[sent.length - 1];
+check("minimap with the right side: the free paper narrower", rep.fields[0].width, 0.4063);
+check("minimap with the right side: the side as a field", [rep.sides[0].x, rep.sides[0].width].join(","), "0.8125,0.1875");
+ctx.workspace.screens[0].geometry.width = 1248;
 T.request(JSON.stringify({ op: "all" }));
 check("request all", z(), "all");
 T.request(JSON.stringify({ op: "in", win: "C" }));
 check("request in toward C", z(), "v[B 0.50, C 0.50]");
 T.request(JSON.stringify({ op: "alone", win: "C" }));
 check("request alone: C", z(), "C");
+T.request(JSON.stringify({ op: "alone", win: "C" }));
+check("double click on the zoomed field: one level out", z(), "v[B 0.50, C 0.50]");
 T.request(JSON.stringify({ op: "all" }));
 T.request(JSON.stringify({ op: "dock", win: "A", target: "C", side: "right" }));
 check("request dock A right of C", d(), "v[B 0.50, h[C 0.50, A 0.50] 0.50]");
