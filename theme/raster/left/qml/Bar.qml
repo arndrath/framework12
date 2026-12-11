@@ -10,6 +10,8 @@
 //   Windows   all windows as layers, in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
 //             A window dragged onto the bar is minimised: a line shows where it will go.
+//             Groups (Groups.qml): a row with the group's name where its window in front is,
+//             its windows indented under it. Click shows the group, again goes back.
 //   Widgets   simple functions under the windows: media (Widgets.qml).
 //   Only what is there shows: no windows, no "Windows"; no widget with something to show, no
 //   "Widgets". Right click on the free part of the bar: the widget menu (show / hide).
@@ -77,7 +79,8 @@ Rectangle {
         filterByActivity: false
     }
 
-    // All windows, front first: [{row, id, app, title, appName, active, minimized, w, h}].
+    // All windows, front first: [{row, id, app, title, appName, active, minimized, w, h,
+    // desktops, allDesktops}].
     // The order is KWin's stacking order (rasterLeft.stack, from the KWin script), minimised
     // windows after the visible ones; windows it has not reported yet go to the end.
     property var wins: []
@@ -94,7 +97,9 @@ Rectangle {
             list.push({ row: i, id: String(ids[0]), app: tasks.data(idx, R.AppId) || "",
                         title: tasks.data(idx, Qt.DisplayRole) || "", appName: tasks.data(idx, R.AppName) || "",
                         active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
-                        w: g ? g.width : 16, h: g ? g.height : 10 })
+                        w: g ? g.width : 16, h: g ? g.height : 10,
+                        desktops: (tasks.data(idx, R.VirtualDesktops) || []).map(d => String(d)),
+                        allDesktops: tasks.data(idx, R.IsOnAllVirtualDesktops) === true })
         }
         const stack = rasterLeft.stack
         // Minimised windows keep their place in KWin's stack (minimising does not lower them),
@@ -105,6 +110,60 @@ Rectangle {
         list.forEach((w, n) => ranks[w.id] = n)
         wins = list
         rankOf = ranks
+        groups.update()
+    }
+
+    // ---- groups (Groups.qml) ------------------------------------------------------------------
+
+    Groups { id: groups; bar: root }
+
+    // The rows under "Windows", top to bottom: a window alone where it is in the stack; a group
+    // where its window in front is, with all its windows under it (front first, minimised last),
+    // indented and tighter like a program's windows. [{group, win, y, h, indent, top}]; top: a
+    // row that is not inside a group. byWin / byGroup: id -> row. visibleEnd: where the first
+    // row of the minimised part starts (a group goes there when all its windows are minimised).
+    readonly property var layout: {
+        const rows = [], byWin = {}, byGroup = {}
+        const of = groups.groupOf
+        let y = 0, visibleEnd = -1
+        const add = r => { r.y = y; y += r.h; rows.push(r); return r }
+        for (const w of wins) {
+            const gid = of[w.id]
+            if (!gid) {
+                if (visibleEnd < 0 && w.minimized) visibleEnd = y
+                byWin[w.id] = add({ group: "", win: w.id, h: root.rowHeight, indent: 0, top: true })
+                continue
+            }
+            if (byGroup[gid]) continue
+            const own = wins.filter(o => of[o.id] === gid)
+            if (visibleEnd < 0 && own.every(o => o.minimized)) visibleEnd = y
+            byGroup[gid] = add({ group: gid, win: "", h: root.rowHeight, indent: 0, top: true })
+            for (const o of own) byWin[o.id] = add({ group: gid, win: o.id, h: root.subHeight, indent: root.unit, top: false })
+        }
+        return { rows: rows, byWin: byWin, byGroup: byGroup, height: y, visibleEnd: visibleEnd < 0 ? y : visibleEnd }
+    }
+
+    // Renaming a group, in its row. Only then the bar takes the keyboard (rasterLeft.setTyping);
+    // Enter keeps the name, Escape the old one, and both give the focus back to the window that
+    // had it. A click elsewhere keeps the name; the window clicked has the focus then.
+    property string renaming: ""
+    property string focusBack: ""
+    function startRename(gid) {
+        if (!groups.find(gid)) return
+        const a = wins.find(w => w.active)
+        focusBack = a ? a.id : ""
+        renaming = gid
+        rasterLeft.setTyping(true)
+    }
+    function endRename(keep, text, giveBack) {
+        if (renaming === "") return
+        const gid = renaming
+        renaming = ""
+        if (keep) groups.rename(gid, text)
+        rasterLeft.setTyping(false)
+        const w = giveBack ? groups.win(focusBack) : null
+        if (w) activate(w)
+        focusBack = ""
     }
     Connections {
         target: tasks
@@ -480,7 +539,78 @@ Rectangle {
                 id: layers
                 visible: root.wins.length > 0
                 width: parent.width
-                height: root.wins.length * root.rowHeight
+                height: root.layout.height
+
+                // Groups: a row with the name; click shows the group (again: back to before),
+                // right click renames or dissolves it. Shown here: a solid line where a
+                // minimised window has its dotted one, and the name bright.
+                Repeater {
+                    model: groups.list
+                    delegate: Item {
+                        id: groupRow
+                        required property var modelData
+                        readonly property string gid: modelData.id
+                        readonly property var place: root.layout.byGroup[gid] || null
+                        readonly property bool isShown: groups.shown === gid
+                        readonly property bool target: layerDrag.group === gid
+                        readonly property bool editing: root.renaming === gid
+                        visible: place !== null
+                        width: layers.width
+                        height: root.rowHeight
+                        y: place ? layerDrag.shownY(place) : 0
+                        z: 1
+                        Behavior on y {
+                            enabled: root.animate
+                            NumberAnimation { duration: root.slideDuration; easing.type: Easing.OutCubic }
+                        }
+                        Entry {
+                            id: head
+                            text: groupRow.editing ? "" : groupRow.modelData.name
+                            bright: groupRow.isShown || groupRow.target
+                            onHoveredChanged: hovered ? root.hovering(head, groups.members(groupRow.modelData)) : root.leaving(head)
+                            onClicked: button => {
+                                if (groupRow.editing) return
+                                if (button === Qt.RightButton) {
+                                    const gid = groupRow.gid
+                                    menu.openAt(head, [{ text: i18n("Rename"), run: () => root.startRename(gid) },
+                                                       { text: i18n("Dissolve group"), run: () => groups.dissolve(gid) }])
+                                } else if (button === Qt.LeftButton) groups.show(groupRow.gid)
+                            }
+                        }
+                        // shown: solid, like the dotted line of a minimised window
+                        Rectangle {
+                            visible: groupRow.isShown
+                            x: 0; width: 2
+                            height: Math.floor(groupRow.height / 4) * 4 - 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: root.ink
+                        }
+                        TextInput {
+                            id: nameInput
+                            visible: groupRow.editing
+                            x: root.pad
+                            width: groupRow.width - 2 * root.pad
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: root.ink
+                            selectionColor: root.quiet
+                            selectedTextColor: "#000000"
+                            font.family: root.entryFont
+                            font.pixelSize: root.entrySize
+                            clip: true
+                            onVisibleChanged: if (visible) { text = groupRow.modelData.name; selectAll(); forceActiveFocus() }
+                            Keys.onReturnPressed: root.endRename(true, text, true)
+                            Keys.onEnterPressed: root.endRename(true, text, true)
+                            Keys.onEscapePressed: root.endRename(false, "", true)
+                            onActiveFocusChanged: if (!activeFocus && groupRow.editing) root.endRename(true, text, false)
+                            // a fine line under the name while it is edited, no box
+                            Rectangle {
+                                anchors { left: parent.left; right: parent.right; top: parent.bottom; topMargin: 2 }
+                                height: 1 / root.dpr
+                                color: root.quiet
+                            }
+                        }
+                    }
+                }
 
                 Repeater {
                     model: tasks
@@ -493,21 +623,15 @@ Rectangle {
                         readonly property bool isActive: model.IsActive === true
                         readonly property bool pinned: rasterLeft.pins.indexOf(wid) >= 0
                         readonly property bool held: layerDrag.wid === wid
-                        // where it is shown: its place, or shifted to make room for a dragged layer
-                        readonly property int shown: {
-                            if (layerDrag.wid === "" || held) return rank
-                            let r = rank
-                            if (r > layerDrag.from) r -= 1
-                            if (r >= layerDrag.to) r += 1
-                            return r
-                        }
-                        visible: rank >= 0
+                        readonly property var place: root.layout.byWin[wid] || null
+                        visible: rank >= 0 && place !== null
                         // dragged onto the bar: about to be minimised
                         opacity: rasterLeft.minimizeTarget === wid ? 0.5 : 1
                         width: layers.width
-                        height: root.rowHeight
+                        height: place ? place.h : root.rowHeight
                         z: held ? 2 : 1
-                        y: held ? layerDrag.y : shown * root.rowHeight
+                        // its place, or shifted to make room for a dragged layer
+                        y: held ? layerDrag.y : place ? layerDrag.shownY(place) : 0
                         Behavior on y {
                             enabled: root.animate && !layer.held
                             NumberAnimation { duration: root.slideDuration; easing.type: Easing.OutCubic }
@@ -522,6 +646,8 @@ Rectangle {
 
                         Entry {
                             id: row
+                            height: layer.height
+                            indent: layer.place ? layer.place.indent : 0
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
                             bright: layer.isActive
                             minimized: layer.model.IsMinimized === true
@@ -538,8 +664,18 @@ Rectangle {
                                 if (button === Qt.MiddleButton) tasks.requestClose(idx)
                                 else if (button === Qt.RightButton) {
                                     const app = layer.model.AppId || ""
+                                    const wid = layer.wid
+                                    const own = groups.groupOf[wid] || ""
+                                    const others = groups.list.filter(g => g.id !== own)
+                                    const acts = []
                                     if (app && !rasterLeft.hasTool(app))
-                                        menu.openAt(row, [{ text: i18n("Add to sidebar"), run: () => rasterLeft.addTool(app, -1) }])
+                                        acts.push({ text: i18n("Add to sidebar"), run: () => rasterLeft.addTool(app, -1) })
+                                    acts.push({ text: i18n("New group"), run: () => groups.newGroup(wid) })
+                                    if (others.length)
+                                        acts.push({ text: i18n("Add to group ▸"), run: () => Qt.callLater(() => menu.openAt(row,
+                                            others.map(g => ({ text: g.name, run: () => groups.addTo(wid, g.id) })))) })
+                                    if (own) acts.push({ text: i18n("Remove from group"), run: () => groups.removeFrom(wid) })
+                                    menu.openAt(row, acts)
                                 }
                                 else if (layer.isActive && !layer.model.IsMinimized) tasks.requestToggleMinimized(idx)
                                 else tasks.requestActivate(idx)
@@ -561,10 +697,9 @@ Rectangle {
                 Rectangle {
                     readonly property string target: rasterLeft.minimizeTarget
                     // the dragged window is still in the list (visible): after all visible rows
-                    readonly property int at: target === "" ? -1 : root.wins.filter(w => !w.minimized).length
-                    visible: at >= 0
+                    visible: target !== ""
                     x: root.pad; width: layers.width - 2 * root.pad; height: 1
-                    y: Math.max(0, at) * root.rowHeight
+                    y: root.layout.visibleEnd
                     z: 3
                     color: root.ink
                 }
@@ -577,7 +712,7 @@ Rectangle {
                 // rounded to 2 whole device pixels here so it stays sharp at 125 %.
                 Rectangle {
                     id: activeLine
-                    x: 0; width: 2 / root.dpr; height: root.rowHeight
+                    x: 0; width: 2 / root.dpr; height: target ? target.height : root.rowHeight
                     z: 3
                     color: root.ink
                     property Item target: null
@@ -623,16 +758,27 @@ Rectangle {
 
     // Layers: press and move vertically. The others make room; on release the new order goes to
     // KWin. Dragged to the very top, the window becomes active; elsewhere the focus stays.
+    // Dragged onto a group's row (its middle), the window joins that group instead: the name
+    // turns bright and the others do not move.
     QtObject {
         id: layerDrag
         property string wid: ""                 // the dragged window
         property Item item: null
-        property int from: -1
-        property int to: -1
         property real y: 0
         property real pressY: 0
         property real startY: 0
         property bool moved: false
+        property real fromY: -1                 // the dragged row's place and height
+        property real fromH: 0
+        property real gapY: -1                  // where it goes, with the dragged row taken out
+        property string group: ""               // or: the group it goes into
+        // a row's y while a layer is dragged: taken out above, room made at the gap
+        function shownY(place) {
+            if (wid === "" || fromY < 0) return place.y
+            let y = place.y > fromY ? place.y - fromH : place.y
+            if (group === "" && gapY >= 0 && y >= gapY) y += fromH
+            return y
+        }
         function press(layer, mouse, e) {
             item = layer; moved = false
             pressY = mouse.mapToItem(layers, e.x, e.y).y
@@ -642,24 +788,47 @@ Rectangle {
             if (!item) return
             const py = mouse.mapToItem(layers, e.x, e.y).y
             if (!moved && Math.abs(py - pressY) < 6) return
-            if (!moved) { moved = true; root.noPreview(); from = item.rank; wid = item.wid }
-            const n = root.wins.length
-            y = Math.max(0, Math.min((n - 1) * root.rowHeight, startY + py - pressY))
-            to = Math.round(y / root.rowHeight)
+            if (!moved) {
+                moved = true; root.noPreview()
+                fromY = item.place.y; fromH = item.place.h; wid = item.wid
+            }
+            y = Math.max(0, Math.min(root.layout.height - fromH, startY + py - pressY))
+            const p = y + fromH / 2
+            // the rows without the dragged one: over the middle of a group's row, or between rows
+            let gap = root.layout.height - fromH, into = ""
+            for (const r of root.layout.rows) {
+                if (r.win === wid) continue
+                const ry = r.y > fromY ? r.y - fromH : r.y
+                if (r.group && !r.win && p >= ry + r.h / 4 && p < ry + r.h * 3 / 4 && r.group !== (groups.groupOf[wid] || "")) { into = r.group; break }
+                if (p < ry + r.h / 2) { gap = ry; break }
+            }
+            group = into
+            gapY = into ? -1 : gap
         }
         function release() {
             if (moved && wid !== "") {
                 const target = wid
-                const order = root.wins.map(w => w.id).filter(w => w !== target)
-                order.splice(to, 0, target)
-                const top = to === 0
-                wid = ""                                // back to its place; it glides from here
-                if (to !== from) rasterLeft.requestOrder(order, top ? target : "")
+                if (group) groups.addTo(target, group)
+                else {
+                    // in the stack: right above the window shown first under the gap
+                    let below = ""
+                    for (const r of root.layout.rows) {
+                        if (!r.win || r.win === target) continue
+                        const ry = r.y > fromY ? r.y - fromH : r.y
+                        if (ry >= gapY) { below = r.win; break }
+                    }
+                    const order = root.wins.map(w => w.id).filter(w => w !== target)
+                    const at = below ? order.indexOf(below) : order.length
+                    order.splice(at, 0, target)
+                    const old = root.wins.map(w => w.id)
+                    if (order.join(" ") !== old.join(" ")) rasterLeft.requestOrder(order, at === 0 ? target : "")
+                }
             }
-            item = null
+            reset()
             Qt.callLater(() => layerDrag.moved = false)
         }
-        function cancel() { wid = ""; item = null; moved = false }
+        function reset() { wid = ""; item = null; fromY = -1; fromH = 0; gapY = -1; group = "" }
+        function cancel() { reset(); moved = false }
     }
 
     // Programs at the top: drag to reorder (a line shows where it goes), or out of the bar to
@@ -739,7 +908,7 @@ Rectangle {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
             text: i18n("Meta+Backspace · 3 fingers →")
-            opacity: barHover.hovered && rasterLeft.minimizeTarget === "" ? 1 : 0
+            opacity: barHover.hovered && rasterLeft.minimizeTarget === "" && layerDrag.group === "" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }
         Label {
@@ -749,11 +918,20 @@ Rectangle {
             text: i18n("Release to minimize")
             color: root.ink
         }
+        Label {
+            x: root.pad
+            width: parent.width - 2 * root.pad
+            elide: Text.ElideRight
+            anchors.verticalCenter: parent.verticalCenter
+            visible: layerDrag.group !== ""
+            text: layerDrag.group ? i18n("Release to add to %1", (groups.find(layerDrag.group) || {}).name || "") : ""
+            color: root.ink
+        }
     }
 
     // The bar closes: no previews, no drags.
     Connections {
         target: rasterLeft
-        function onOpenChanged() { if (!rasterLeft.open) { root.noPreview(); layerDrag.cancel(); toolDrag.cancel() } }
+        function onOpenChanged() { if (!rasterLeft.open) { root.noPreview(); layerDrag.cancel(); toolDrag.cancel(); root.endRename(true, "", false) } }
     }
 }
