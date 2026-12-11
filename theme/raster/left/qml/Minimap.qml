@@ -1,20 +1,25 @@
 // Raster Left: the minimap of the rooms (KWin script "rasterrooms", the fractal window manager).
 //
-// A miniature to scale of how the free paper of the current virtual desktop is divided: each
-// docked window is a field with its program's icon and its title, the rest is free paper. Only on the rooms desktop,
-// only when something is docked. The room that is zoomed into is marked with a solid line
-// around it (the width of the active line); the active window's title is bright.
-//   hover a field            the window's live preview right of the bar
-//   click on a field         one level in toward that window (like Meta+Shift+Down over it)
+// A miniature to scale of how the free paper of the rooms desktop is divided: each docked
+// window is a field with its program's icon and its title, the rest is free paper. Only on the
+// rooms desktop, only when something is docked. Where you are: the room that is zoomed into
+// has a bright finder frame, the rest of the minimap is dimmed (it follows keys and pinch, the
+// script reports every change). The active window's title is bright.
+//   hover a field            the window's live preview right of the bar; a close symbol at
+//                            its top right (its place is kept free, nothing moves)
+//   click on a field         one level in toward that window (like Meta+Shift+Down over it),
+//                            once the time for a double click is over
 //   double click             that window alone (like Meta+Z)
-//   middle click             close the window
+//   middle click, or the close symbol: close the window
 //   hover a program at the top: its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
-//   drag a field onto another field: docks it there, on the side nearest to where it is
-//                            released (a light half shows which side)
+//   drag a field onto the middle of another: the two change places; onto its edge: docks it
+//                            there, on that side (a light half shows which side)
 //   drag a field out of the minimap: it floats again, where it was before it docked
+//   drag a divider (the line between two fields): both sides change, live
 // The script sends the layout (rasterLeft.rooms) after every change; requests go back through
-// rasterLeft.roomsRequest.
+// rasterLeft.roomsRequest. The fields are kept while only their places change (the repeater
+// counts them), so a drag that is going on is not cut off by the live updates.
 import QtQuick
 import org.kde.kirigami as Kirigami
 
@@ -24,14 +29,26 @@ Item {
 
     readonly property var rooms: rasterLeft.rooms
     readonly property var fields: rooms.fields || []
+    readonly property var dividers: rooms.dividers || []
     readonly property bool shown: rooms.enabled === true && rooms.desktop === bar.desktop && fields.length > 0
     readonly property real ratio: rooms.area && rooms.area.width > 0 ? rooms.area.height / rooms.area.width : 0.75
+    readonly property int grip: 4                // px either side of a divider that take it
 
     visible: shown
     width: parent ? parent.width : 0
     height: shown ? paper.height : 0
 
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
+    // the divider at a point of the paper (px), or null
+    function dividerAt(x, y) {
+        for (const d of dividers) {
+            const dx = d.x * paper.width, dy = d.y * paper.height
+            if (d.dir === "h" && Math.abs(x - dx) <= grip && y >= dy && y <= dy + d.height * paper.height) return d
+            if (d.dir === "v" && Math.abs(y - dy) <= grip && x >= dx && x <= dx + d.width * paper.width) return d
+        }
+        return null
+    }
+    property var hoverDivider: null
 
     // the paper, to scale
     Rectangle {
@@ -41,38 +58,61 @@ Item {
         height: Math.round(width * map.ratio)
         color: "#1a1a1a"
 
+        // free paper: everything
+        MouseArea {
+            anchors.fill: parent
+            onClicked: rasterLeft.roomsRequest({ op: "all" })
+        }
+
         Repeater {
-            model: map.fields
+            model: map.fields.length
             delegate: Item {
                 id: field
-                required property var modelData
-                readonly property var win: map.winOf(modelData.id)
-                readonly property bool held: drag.id === modelData.id && drag.moved
-                x: modelData.x * paper.width; y: modelData.y * paper.height
-                width: modelData.width * paper.width; height: modelData.height * paper.height
+                required property int index
+                readonly property var f: map.fields[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
+                readonly property var win: map.winOf(f.id)
+                readonly property bool held: drag.id === f.id && drag.moved
+                readonly property bool hovered: area.containsMouse || closeArea.containsMouse
+                // the fields of the program under the pointer at the top: the line bright
+                readonly property bool lit: hovered || (win !== null && win.app !== "" && win.app === bar.hoveredApp)
+                readonly property bool roomy: width >= 2 * bar.iconSize + 12 && height >= bar.iconSize + 8
+                x: f.x * paper.width; y: f.y * paper.height
+                width: f.width * paper.width; height: f.height * paper.height
                 opacity: held ? 0.4 : 1
-                // the field: black, divided from its neighbours by a fine line; the fields of the
-                // program under the pointer at the top: the line bright
-                readonly property bool lit: area.containsMouse || (field.win !== null && field.win.app !== "" && field.win.app === bar.hoveredApp)
+
+                // the field: black, divided from its neighbours by a fine line
                 Rectangle {
                     anchors.fill: parent
                     color: "#000000"
                     border.width: (field.lit ? 2 : 1) / bar.dpr
                     border.color: field.lit ? bar.ink : bar.quieter
                 }
-                // the program's icon (YAMIS, monochrome like the programs at the top) and the title
+                // a row with the program's icon (YAMIS, monochrome like the programs at the top)
+                // and, on the right, the place of the close symbol; the title under it
                 Kirigami.Icon {
                     id: fieldIcon
                     x: 4; y: 4
-                    width: visible ? bar.iconSize : 0; height: bar.iconSize
-                    visible: field.win !== null && field.width >= bar.iconSize + 8 && field.height >= bar.iconSize + 8
+                    width: bar.iconSize; height: bar.iconSize
+                    visible: field.roomy && field.win !== null
                     source: field.win ? field.win.icon : ""
                     isMask: true
                     color: title.color
                 }
+                Item {
+                    id: closeBox
+                    anchors { right: parent.right; top: parent.top; margins: 4 }
+                    width: field.roomy ? bar.iconSize : 0; height: bar.iconSize
+                    Kirigami.Icon {
+                        anchors.fill: parent
+                        source: "window-close"
+                        isMask: true
+                        color: closeArea.containsMouse ? bar.ink : bar.quiet
+                        opacity: field.hovered ? 1 : 0
+                    }
+                }
                 Text {
                     id: title
-                    anchors { left: parent.left; right: parent.right; top: fieldIcon.visible ? fieldIcon.bottom : parent.top
+                    anchors { left: parent.left; right: parent.right; top: field.roomy ? fieldIcon.bottom : parent.top
                               bottom: parent.bottom; margins: 4 }
                     text: field.win ? bar.shortTitle(field.win.title, field.win.appName) : ""
                     color: field.lit || (field.win && field.win.active) ? bar.ink : bar.quiet
@@ -88,46 +128,87 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    cursorShape: !map.hoverDivider ? Qt.ArrowCursor : map.hoverDivider.dir === "h" ? Qt.SplitHCursor : Qt.SplitVCursor
+                    function paperPoint(e) { return area.mapToItem(paper, e.x, e.y) }
                     // hover: the window's live preview right of the bar
                     onContainsMouseChanged: {
-                        if (containsMouse && field.win && !drag.moved) bar.hovering(field, [field.win])
-                        else if (!containsMouse) bar.leaving(field)
+                        if (containsMouse && field.win && !drag.moved && !divide.active) bar.hovering(field, [field.win])
+                        else if (!containsMouse) { bar.leaving(field); if (!divide.active) map.hoverDivider = null }
                     }
-                    onPressed: e => { if (e.button === Qt.LeftButton) drag.press(field.modelData.id, area, e) }
-                    onPositionChanged: e => { if (pressed) drag.move(area, e) }
-                    onReleased: e => { if (e.button === Qt.LeftButton) drag.release() }
-                    onCanceled: drag.cancel()
+                    onPositionChanged: e => {
+                        const p = paperPoint(e)
+                        if (divide.active) { divide.move(p); return }
+                        if (pressed) { drag.move(p); return }
+                        map.hoverDivider = map.dividerAt(p.x, p.y)
+                    }
+                    onPressed: e => {
+                        if (e.button !== Qt.LeftButton) return
+                        const p = paperPoint(e)
+                        const d = map.dividerAt(p.x, p.y)
+                        if (d) { bar.noPreview(); divide.start(d); return }
+                        drag.press(field.f.id, p)
+                    }
+                    onReleased: e => {
+                        if (e.button !== Qt.LeftButton) return
+                        if (divide.active) divide.stop(); else drag.release()
+                    }
+                    onCanceled: { divide.stop(); drag.cancel() }
                     onClicked: e => { if (e.button === Qt.MiddleButton && field.win) bar.closeWindow(field.win) }
                     onDoubleClicked: e => {
-                        if (e.button !== Qt.LeftButton) return
+                        if (e.button !== Qt.LeftButton || map.hoverDivider) return
                         clickLater.stop()
-                        rasterLeft.roomsRequest({ op: "alone", win: field.modelData.id })
+                        rasterLeft.roomsRequest({ op: "alone", win: field.f.id })
                     }
+                }
+                // the close symbol takes its own clicks (above the field's mouse area)
+                MouseArea {
+                    id: closeArea
+                    anchors.fill: closeBox
+                    enabled: field.roomy
+                    hoverEnabled: true
+                    onClicked: if (field.win) bar.closeWindow(field.win)
                 }
             }
         }
 
-        // free paper: everything
-        MouseArea {
-            anchors.fill: parent
-            z: -1
-            onClicked: rasterLeft.roomsRequest({ op: "all" })
-        }
-
-        // the zoom: a solid line around the room shown
-        Rectangle {
+        // Where you are: the rest of the minimap dimmed, a bright finder frame round the zoom.
+        Item {
+            id: finder
             readonly property var zr: map.rooms.zoom || null
+            anchors.fill: parent
             visible: zr !== null
-            x: zr ? zr.x * paper.width : 0; y: zr ? zr.y * paper.height : 0
-            width: zr ? zr.width * paper.width : 0; height: zr ? zr.height * paper.height : 0
-            color: "transparent"
-            border.width: 2 / bar.dpr
-            border.color: bar.ink
+            readonly property real zx: zr ? zr.x * paper.width : 0
+            readonly property real zy: zr ? zr.y * paper.height : 0
+            readonly property real zw: zr ? zr.width * paper.width : 0
+            readonly property real zh: zr ? zr.height * paper.height : 0
+            readonly property color dim: Qt.rgba(0, 0, 0, 0.6)
+            Rectangle { x: 0; y: 0; width: paper.width; height: finder.zy; color: finder.dim }
+            Rectangle { x: 0; y: finder.zy + finder.zh; width: paper.width; height: paper.height - y; color: finder.dim }
+            Rectangle { x: 0; y: finder.zy; width: finder.zx; height: finder.zh; color: finder.dim }
+            Rectangle { x: finder.zx + finder.zw; y: finder.zy; width: paper.width - x; height: finder.zh; color: finder.dim }
+            Rectangle {
+                x: finder.zx; y: finder.zy; width: finder.zw; height: finder.zh
+                color: "transparent"
+                border.width: 2 / bar.dpr
+                border.color: bar.ink
+            }
         }
 
-        // where a dragged field docks: the half of the target on that side, light
+        // the divider under the pointer or being dragged: bright
+        Rectangle {
+            readonly property var d: divide.active ? divide.current : map.hoverDivider
+            visible: d !== null
+            color: bar.ink
+            x: !d ? 0 : d.x * paper.width - (d.dir === "h" ? 1 / bar.dpr : 0)
+            y: !d ? 0 : d.y * paper.height - (d.dir === "v" ? 1 / bar.dpr : 0)
+            width: !d ? 0 : d.dir === "h" ? 2 / bar.dpr : d.width * paper.width
+            height: !d ? 0 : d.dir === "v" ? 2 / bar.dpr : d.height * paper.height
+        }
+
+        // where a dragged field goes: the whole target (change places) or its half on that side
         Rectangle {
             readonly property var t: drag.target
+            readonly property bool whole: t !== null && t.side === "middle"
             visible: t !== null
             color: bar.ink
             opacity: 0.35
@@ -151,6 +232,7 @@ Item {
         font.capitalization: Font.AllUppercase
     }
 
+    // Fields: press, move, release (points in the paper's px).
     QtObject {
         id: drag
         property string id: ""
@@ -158,15 +240,13 @@ Item {
         property real pressY: 0
         property bool moved: false
         property bool outside: false
-        property var target: null            // {id, side, x, y, width, height}
-        function press(id, mouse, e) {
+        property var target: null            // {id, side ("middle": change places), x, y, width, height}
+        function press(id, p) {
             drag.id = id; moved = false; outside = false; target = null
-            const p = mouse.mapToItem(paper, e.x, e.y)
             pressX = p.x; pressY = p.y
         }
-        function move(mouse, e) {
+        function move(p) {
             if (id === "") return
-            const p = mouse.mapToItem(paper, e.x, e.y)
             if (!moved && Math.hypot(p.x - pressX, p.y - pressY) < 6) return
             if (!moved) { moved = true; bar.noPreview() }
             outside = p.x < 0 || p.y < 0 || p.x > paper.width || p.y > paper.height
@@ -178,18 +258,43 @@ Item {
             const d = { left: (fx - f.x) / f.width, right: 1 - (fx - f.x) / f.width,
                         top: (fy - f.y) / f.height, bottom: 1 - (fy - f.y) / f.height }
             const side = Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b)
-            target = { id: f.id, side: side, x: f.x, y: f.y, width: f.width, height: f.height }
+            // the middle (more than a quarter from every edge): change places
+            target = { id: f.id, side: d[side] > 0.25 ? "middle" : side, x: f.x, y: f.y, width: f.width, height: f.height }
         }
         function release() {
             if (id !== "") {
                 if (!moved) { clickLater.win = id; clickLater.restart() }
                 else if (outside) rasterLeft.roomsRequest({ op: "undock", win: id })
+                else if (target && target.side === "middle") rasterLeft.roomsRequest({ op: "swap", win: id, target: target.id })
                 else if (target) rasterLeft.roomsRequest({ op: "dock", win: id, target: target.id, side: target.side })
             }
             cancel()
         }
         function cancel() { id = ""; moved = false; outside = false; target = null }
     }
+
+    // Dividers: dragged, the new place goes to the script at most every 40 ms; it builds the
+    // tiles at once and reports back, so both sides change while the pointer moves.
+    QtObject {
+        id: divide
+        property bool active: false
+        property var current: null           // the divider, as the script reported it at the start
+        property real at: -1
+        property real sent: -1
+        function start(d) { current = d; active = true; at = d.dir === "h" ? d.x : d.y; sent = at; pump.start() }
+        function move(p) {
+            if (!active) return
+            at = current.dir === "h" ? Math.max(0, Math.min(1, p.x / paper.width)) : Math.max(0, Math.min(1, p.y / paper.height))
+            current = Object.assign({}, current, current.dir === "h" ? { x: at } : { y: at })
+        }
+        function send() {
+            if (!active || at === sent) return
+            sent = at
+            rasterLeft.roomsRequest({ op: "divide", path: current.path, index: current.index, at: at })
+        }
+        function stop() { if (!active) return; send(); active = false; current = null; pump.stop(); map.hoverDivider = null }
+    }
+    Timer { id: pump; interval: 40; repeat: true; onTriggered: divide.send() }
 
     // A click zooms in once the time for a double click is over; a double click: the window alone.
     Timer {
@@ -199,9 +304,9 @@ Item {
         onTriggered: rasterLeft.roomsRequest({ op: "in", win: win })
     }
 
-    readonly property bool dragging: drag.moved
+    readonly property bool dragging: drag.moved || divide.active
     Connections {
         target: rasterLeft
-        function onOpenChanged() { if (!rasterLeft.open) drag.cancel() }
+        function onOpenChanged() { if (!rasterLeft.open) { drag.cancel(); divide.stop() } }
     }
 }
