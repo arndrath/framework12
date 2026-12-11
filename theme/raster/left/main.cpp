@@ -50,6 +50,10 @@
 //     setRooms(s)          the rooms of its desktop as JSON: {desktop, enabled, area: {width,
 //                          height}, zoom: rect or null, fields: [{id, x, y, width, height}]}
 //                          (rects as parts of the free paper, 0..1; fields: shown docked windows)
+//     setVeil(iiii)        the room a dock or a zoom would take (x, y, width, height on eDP-1,
+//                          logical px): the rest of the screen half under paper (#f4f4f2), a
+//                          2 device px line (#111111) round it, on a surface clicks go through
+//                          (Veil.qml); width 0: gone
 //     takeRoomsRequest() -> s  what the minimap asks for, as JSON; empty if nothing. Asked for
 //                          by invoking the script's shortcut "RasterRoomsRequest", like the order
 //   from the panel icon (plasmoid, inside plasmashell):
@@ -179,6 +183,7 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)    // *.part in the download folder
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
     Q_PROPERTY(QVariantMap rooms READ rooms NOTIFY roomsChanged)       // from rasterrooms (setRooms)
+    Q_PROPERTY(QRect veil READ veil NOTIFY veilChanged)                // for Veil.qml
 
 public:
     Left()
@@ -635,6 +640,17 @@ public Q_SLOTS:
         m_rooms = r;
         Q_EMIT roomsChanged();
     }
+    Q_SCRIPTABLE void setVeil(int x, int y, int w, int h)
+    {
+        const QRect r = w > 0 && h > 0 ? QRect(x, y, w, h) : QRect();
+        if (r == m_veil) return;
+        m_veil = r;
+        Q_EMIT veilChanged();
+        QScreen *s = builtInScreen();
+        if (r.isNull() || !s) { if (m_veilView) m_veilView->hide(); return; }
+        ensureVeil(s);
+        m_veilView->show();
+    }
     Q_SCRIPTABLE QString takeRoomsRequest()
     {
         const QString r = m_roomsRequest;
@@ -657,6 +673,7 @@ Q_SIGNALS:
     void stackChanged();
     void pinsChanged();
     void roomsChanged();
+    void veilChanged();
     void previewChanged();
     void rulersChanged();
     void surfaceChanged();
@@ -751,6 +768,7 @@ private:
 
 public:
     QVariantMap rooms() const { return m_rooms; }
+    QRect veil() const { return m_veil; }
     // The minimap asks rasterrooms for something: {op: "in" | "all" | "dock" | "undock", win,
     // target, side}. The script fetches it with takeRoomsRequest().
     Q_INVOKABLE void roomsRequest(const QVariantMap &req)
@@ -871,6 +889,28 @@ private:
         m_preview->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
         m_preview->setSource(QUrl(QStringLiteral("qrc:/raster-left/Preview.qml")));
         for (const auto &e : m_preview->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
+    }
+
+    // The veil: the whole screen, in the overlay layer, ignoring the zones, transparent; clicks
+    // and drags go through it to the windows below.
+    void ensureVeil(QScreen *s)
+    {
+        if (m_veilView && m_veilView->screen() == s) return;
+        m_veilView = std::make_unique<QQuickView>();
+        m_veilView->setScreen(s);
+        m_veilView->setColor(Qt::transparent);
+        m_veilView->setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput);
+        LS *ls = LS::get(m_veilView.get());
+        ls->setScreen(s);
+        ls->setLayer(LS::LayerOverlay);
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+        ls->setScope(QStringLiteral("utility"));        // no effect animates it
+        ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorRight | LS::AnchorBottom));
+        ls->setExclusiveZone(-1);
+        m_veilView->setResizeMode(QQuickView::SizeRootObjectToView);
+        m_veilView->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
+        m_veilView->setSource(QUrl(QStringLiteral("qrc:/raster-left/Veil.qml")));
+        for (const auto &e : m_veilView->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
     }
 
     // How wide the surface is now: bar + ruler, the ruler alone, or nothing (0).
@@ -1022,6 +1062,8 @@ private:
     bool m_canConstrain = true;
     QJsonObject m_request;
     QVariantMap m_rooms;
+    QRect m_veil;
+    std::unique_ptr<QQuickView> m_veilView;
     QString m_roomsRequest;
     QRect m_surface;
     QVariantList m_previewItems;

@@ -28,7 +28,7 @@ const ctx = {
     readConfig: (k, d) => d, registerShortcut() {}, callDBus(...a) { const f = a[a.length - 1]; if (typeof f === "function") f(); else if (a[3] === "setRooms") sent.push(JSON.parse(f)); },
     QTimer: class { constructor() { this.timeout = signal(); } start() {} },
     KWin: { MaximizeArea: 2 }, options: {},
-    workspace: { screens: [{ name: "eDP-1" }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
+    workspace: { screens: [{ name: "eDP-1", geometry: { x: 0, y: 0, width: 1536, height: 960 } }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
                  windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(), currentDesktopChanged: signal(),
                  activeWindow: null, raiseWindow() {}, cursorPos: { x: -1, y: -1 },
