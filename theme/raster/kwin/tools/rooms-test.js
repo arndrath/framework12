@@ -35,7 +35,7 @@ const ctx = {
 vm.createContext(ctx);
 const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
-globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockPair,
+globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
                  removeWindow, targetAt, rectOf, clone, describe, find };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
@@ -102,6 +102,18 @@ T.removeWindow(G);
 const K = W("K", 450, 350, 300, 300);
 t = T.targetAt({ x: 455, y: 500 }, K);
 check("floating H in front of docked F: pair with H", t && t.kind + " " + (t.target && t.target.caption), "pair H");
+
+// 6b. the edge between two docked windows: one target from both sides
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500); C = W("C", 0, 0, 300, 300);
+T.dockEdge(A, "left", 0.3); T.dockEdge(B, "right", 0.3);
+A.frameGeometry = { x: 0, y: 36, width: 624, height: 924 }; B.frameGeometry = { x: 624, y: 36, width: 624, height: 924 };
+const ta = T.targetAt({ x: 600, y: 500 }, C), tb = T.targetAt({ x: 650, y: 500 }, C);
+const rs = t => t && t.kind + " " + [t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(",");
+check("A's right edge: in between", rs(ta), "between 416,36,416,924");
+check("B's left edge: the same target", rs(tb), rs(ta));
+T.dockBetween(C, A, "right");
+check("three about the same", d(), "h[A 0.33, C 0.33, B 0.33]");
 
 // 7. minimum sizes: two wide programs do not fit side by side
 reset();

@@ -202,6 +202,26 @@ function dockBeside(w, target, side) {
     fill(was <= 1);
 }
 
+// At the edge two docked neighbours share: one target, in between. Each gives a third of its
+// place, so the three are about the same.
+function neighbourAt(target, side) {
+    const f = find(target);
+    if (!f || !f.parent || f.parent.dir !== axisOf(side)) return null;
+    const n = firstOf(side) ? f.index - 1 : f.index + 1;
+    return n >= 0 && n < f.parent.kids.length && visible(f.parent.kids[n]) && f.parent.kids[n].kind !== "free"
+        ? { parent: f.parent, lo: Math.min(f.index, n), hi: Math.max(f.index, n) } : null;
+}
+function dockBetween(w, target, side) {
+    const nb = neighbourAt(target, side);
+    if (!nb) { dockBeside(w, target, side); return; }
+    const p = nb.parent, share = (p.sizes[nb.lo] + p.sizes[nb.hi]) / 3, was = windowsIn(model).length;
+    p.sizes[nb.lo] *= 2 / 3;
+    p.sizes[nb.hi] *= 2 / 3;
+    p.kids.splice(nb.hi, 0, win(w));
+    p.sizes.splice(nb.hi, 0, share);
+    fill(was <= 1);
+}
+
 // Next to a free-floating window: the two make a room. Nothing docked yet: the room fills the
 // free paper. Otherwise it docks next to everything, on the side where the floating window is.
 function dockPair(w, target, side) {
@@ -378,8 +398,9 @@ function rectOf(n, w, r) {
     return null;
 }
 
-// What dropping here would do: {kind: "edge"|"beside"|"pair", side, share, target, rect} or null.
-// "beside": next to a docked window, "pair": next to a free-floating one (the two make a room).
+// What dropping here would do: {kind: "edge"|"beside"|"between"|"pair", side, share, target,
+// rect} or null. "beside": next to a docked window, "between": at the edge it shares with a
+// docked neighbour (the same target from both sides), "pair": next to a free-floating one.
 // The outline is where the window would really be; a dock that does not fit gives nothing.
 function targetAt(p, w) {
     const a = area();
@@ -404,7 +425,7 @@ function targetAt(p, w) {
         const d = { left: fx, right: 1 - fx, top: fy, bottom: 1 - fy };
         const side = Object.keys(d).reduce((x, y) => d[x] <= d[y] ? x : y);
         if (d[side] > BAND) return null;                 // the middle: nothing (tabs come later)
-        t = { kind: docked.indexOf(under) >= 0 ? "beside" : "pair", side: side, target: under };
+        t = { kind: docked.indexOf(under) >= 0 ? (neighbourAt(under, side) ? "between" : "beside") : "pair", side: side, target: under };
     }
     // try it on a copy
     const saved = model;
@@ -420,6 +441,7 @@ function targetAt(p, w) {
 function apply(w, t) {
     if (t.kind === "edge") dockEdge(w, t.side, t.share);
     else if (t.kind === "beside") dockBeside(w, t.target, t.side);
+    else if (t.kind === "between") dockBetween(w, t.target, t.side);
     else dockPair(w, t.target, t.side);
 }
 
