@@ -5,12 +5,13 @@
 // rooms desktop, only when something is docked. Where you are: the room that is zoomed into
 // has a bright finder frame, the rest of the minimap is dimmed (it follows keys and pinch, the
 // script reports every change). The active window's title is bright.
-//   hover a field            the window's live preview right of the bar; a close symbol at
-//                            its top right (its place is kept free, nothing moves)
+//   hover a field            the window's live preview right of the bar; minimise and close
+//                            symbols at its top right (their place is kept free, nothing moves)
 //   click on a field         one level in toward that window (like Meta+Shift+Down over it),
 //                            once the time for a double click is over
 //   double click             that window alone (like Meta+Z)
-//   middle click, or the close symbol: close the window
+//   middle click, or the close symbol: close the window; the minimise symbol: minimise it (its
+//                            place goes to its neighbours, it is listed under the minimap)
 //   hover a program at the top: its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto the middle of another: the two change places; onto its edge: docks it
@@ -74,10 +75,10 @@ Item {
                 readonly property var f: map.fields[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
                 readonly property var win: map.winOf(f.id)
                 readonly property bool held: drag.id === f.id && drag.moved
-                readonly property bool hovered: area.containsMouse || closeArea.containsMouse
+                readonly property bool hovered: area.containsMouse || closeArea.containsMouse || minArea.containsMouse
                 // the fields of the program under the pointer at the top: the line bright
                 readonly property bool lit: hovered || (win !== null && win.app !== "" && win.app === bar.hoveredApp)
-                readonly property bool roomy: width >= 2 * bar.iconSize + 12 && height >= bar.iconSize + 8
+                readonly property bool roomy: width >= 3 * bar.iconSize + 16 && height >= bar.iconSize + 8
                 x: f.x * paper.width; y: f.y * paper.height
                 width: f.width * paper.width; height: f.height * paper.height
                 opacity: held ? 0.4 : 1
@@ -99,6 +100,18 @@ Item {
                     source: field.win ? field.win.icon : ""
                     isMask: true
                     color: title.color
+                }
+                Item {
+                    id: minBox
+                    anchors { right: closeBox.left; rightMargin: 4; top: parent.top; topMargin: 4 }
+                    width: field.roomy ? bar.iconSize : 0; height: bar.iconSize
+                    Kirigami.Icon {
+                        anchors.fill: parent
+                        source: "window-minimize"
+                        isMask: true
+                        color: minArea.containsMouse ? bar.ink : bar.quiet
+                        opacity: field.hovered ? 1 : 0
+                    }
                 }
                 Item {
                     id: closeBox
@@ -162,7 +175,15 @@ Item {
                         rasterLeft.roomsRequest({ op: "alone", win: field.f.id })
                     }
                 }
-                // the close symbol takes its own clicks (above the field's mouse area)
+                // minimise and close take their own clicks (above the field's mouse area);
+                // a minimised window gives its place to its neighbours, as in the rooms
+                MouseArea {
+                    id: minArea
+                    anchors.fill: minBox
+                    enabled: field.roomy
+                    hoverEnabled: true
+                    onClicked: if (field.win) bar.minimizeWindow(field.win)
+                }
                 MouseArea {
                     id: closeArea
                     anchors.fill: closeBox
