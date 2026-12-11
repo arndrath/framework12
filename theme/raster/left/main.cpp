@@ -46,10 +46,12 @@
 //     tabletTap(s)         tests: tap a tab of the tablet bar
 //     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
 //                          bar shows where it goes; released there, the script minimises it
-//     setParents(s)        dialogs and their main window, "dialog:main" pairs separated by
-//                          spaces: a dialog goes into its main window's group
-//   tests:
-//     groupTest(ss)        do what a click in the bar would do with groups (see Groups.qml)
+//   from the KWin script "rasterrooms" (the minimap, Minimap.qml):
+//     setRooms(s)          the rooms of its desktop as JSON: {desktop, enabled, area: {width,
+//                          height}, zoom: rect or null, fields: [{id, x, y, width, height}]}
+//                          (rects as parts of the free paper, 0..1; fields: shown docked windows)
+//     takeRoomsRequest() -> s  what the minimap asks for, as JSON; empty if nothing. Asked for
+//                          by invoking the script's shortcut "RasterRoomsRequest", like the order
 //   from the panel icon (plasmoid, inside plasmashell):
 //     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
 //                          can read them (it owns org.kde.JobViewServer). When the sender goes
@@ -62,9 +64,6 @@
 // Pins and what the script holds are kept in $XDG_RUNTIME_DIR/raster-left/pins.json, so they
 // survive a restart of raster-left or of the script within the session (window ids are
 // KWin's, they do not outlive the session).
-// Groups of windows (Groups.qml) are kept in $XDG_RUNTIME_DIR/raster-left/groups.json, next to
-// the pins and for the same reason. Showing a group or going back goes the same way as a new
-// order: the request also carries windows to minimise and to bring back, and a desktop to go to.
 // A change of order or pins is sent by invoking the script's internal shortcut
 // "Raster (internal): apply window order" over kglobalaccel; the script then fetches it with
 // stackRequest(). A KWin script cannot receive D-Bus calls itself.
@@ -179,9 +178,7 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)    // *.part in the download folder
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
-    // window groups: {groups: [{id, name, windows}], shown: {desktop id: {group, before}}}
-    Q_PROPERTY(QVariantMap groups READ groups NOTIFY groupsChanged)
-    Q_PROPERTY(QVariantMap parents READ parents NOTIFY parentsChanged)  // dialog id -> main window id
+    Q_PROPERTY(QVariantMap rooms READ rooms NOTIFY roomsChanged)       // from rasterrooms (setRooms)
 
 public:
     Left()
@@ -225,9 +222,10 @@ public:
         // The KWin script sends the stacking order on every change; ask for it once now, with
         // the pins of this session (none after a login): the script holds exactly these.
         loadPins();
-        loadGroups();
         m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
         QTimer::singleShot(0, this, &Left::invokeApply);
+        // the rooms as they are now (the request is empty: the script only reports)
+        QTimer::singleShot(0, this, [this] { invokeKWinShortcut(QStringLiteral("RasterRoomsRequest")); });
 
         auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
         connect(qGuiApp, &QGuiApplication::screenAdded, this, later);
@@ -247,8 +245,6 @@ public:
     QStringList stack() const { return m_stack; }
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
-    QVariantMap groups() const { return m_groups; }
-    QVariantMap parents() const { return m_parents; }
     QVariantList transfers() const { return m_transfers; }
     bool tablet() const { return m_tablet; }
     int tabletBarHeight() const { return m_tabletBarHeight; }
@@ -426,35 +422,6 @@ public:
 
     QVariantList previewItems() const { return m_previewItems; }
 
-    // Typing in the bar (renaming a group): only then may the surface take the keyboard
-    // (on demand); otherwise clicks must never take the focus from the windows it lists.
-    Q_INVOKABLE void setTyping(bool on)
-    {
-        if (!m_view) return;
-        LS *ls = LS::get(m_view.get());
-        const auto want = on ? LS::KeyboardInteractivityOnDemand : LS::KeyboardInteractivityNone;
-        if (ls->keyboardInteractivity() == want) return;
-        ls->setKeyboardInteractivity(want);
-        if (on) m_view->requestActivate();
-    }
-
-    // ---- window groups (Groups.qml keeps the logic, this keeps them for the session) --------
-    Q_INVOKABLE void setGroups(const QVariantMap &g)
-    {
-        if (g == m_groups) return;
-        m_groups = g;
-        saveGroups();
-        Q_EMIT groupsChanged();
-    }
-    // Minimise, bring back, restack, activate, go to a desktop: one request for the KWin script,
-    // {minimize: [ids], unminimize: [ids], order: [ids top first], activate: id, desktop: id}.
-    Q_INVOKABLE void requestWindows(const QVariantMap &req)
-    {
-        m_request = QJsonObject::fromVariantMap(req);
-        m_request.insert(QStringLiteral("pins"), QJsonArray::fromStringList(m_pins));
-        invokeApply();
-    }
-
 public Q_SLOTS:
     Q_SCRIPTABLE void toggle() { setOpen(!m_open); }
 
@@ -506,7 +473,6 @@ public Q_SLOTS:
         const qsizetype pins = m_pins.size();
         m_pins.removeIf([&ids](const QString &id) { return !ids.contains(id); });
         if (m_pins.size() != pins) { Q_EMIT pinsChanged(); savePins(); }
-        pruneGroups(ids);
         if (ids == m_stack) return;
         m_stack = ids;
         if (debug()) qInfo("raster-left: stack %s", qPrintable(topFirst));
@@ -662,23 +628,19 @@ public Q_SLOTS:
         Q_EMIT minimizeTargetChanged();
     }
 
-    Q_SCRIPTABLE void setParents(const QString &pairs)
+    Q_SCRIPTABLE void setRooms(const QString &json)
     {
-        QVariantMap m;
-        for (const QString &p : pairs.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-            const QString child = p.section(QLatin1Char(':'), 0, 0), main = p.section(QLatin1Char(':'), 1);
-            if (!child.isEmpty() && !main.isEmpty()) m.insert(child, main);
-        }
-        if (m == m_parents) return;
-        m_parents = m;
-        Q_EMIT parentsChanged();
+        const QVariantMap r = QJsonDocument::fromJson(json.toUtf8()).object().toVariantMap();
+        if (r == m_rooms) return;
+        m_rooms = r;
+        Q_EMIT roomsChanged();
     }
-
-    // Tests: what a click in the bar would do (Groups.qml), e.g.
-    //   busctl --user call org.raster.Left /left org.raster.Left groupTest ss new '{window id}'
-    // actions: new <window>, add "<window> <group>", remove <window>, show <group>,
-    // rename "<group> <name>", dissolve <group>
-    Q_SCRIPTABLE void groupTest(const QString &action, const QString &arg) { Q_EMIT groupTestRequested(action, arg); }
+    Q_SCRIPTABLE QString takeRoomsRequest()
+    {
+        const QString r = m_roomsRequest;
+        m_roomsRequest.clear();
+        return r;
+    }
 
     Q_SCRIPTABLE QString stackRequest()
     {
@@ -694,6 +656,7 @@ Q_SIGNALS:
     void widgetsChanged();
     void stackChanged();
     void pinsChanged();
+    void roomsChanged();
     void previewChanged();
     void rulersChanged();
     void surfaceChanged();
@@ -705,9 +668,6 @@ Q_SIGNALS:
     void batteryChanged();
     void tabletTapRequested(const QString &tab);
     void downloadsChanged();
-    void groupsChanged();
-    void parentsChanged();
-    void groupTestRequested(const QString &action, const QString &arg);
 
 private Q_SLOTS:
     void tabletModeChanged(bool on)
@@ -789,6 +749,16 @@ private:
         rebuildTools();
     }
 
+public:
+    QVariantMap rooms() const { return m_rooms; }
+    // The minimap asks rasterrooms for something: {op: "in" | "all" | "dock" | "undock", win,
+    // target, side}. The script fetches it with takeRoomsRequest().
+    Q_INVOKABLE void roomsRequest(const QVariantMap &req)
+    {
+        m_roomsRequest = QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact));
+        invokeKWinShortcut(QStringLiteral("RasterRoomsRequest"));
+    }
+private:
     // Ask the KWin script to fetch and apply m_request (its shortcut has no key).
     void invokeApply() { invokeKWinShortcut(QStringLiteral("RasterApplyWindowOrder")); }
 
@@ -1011,49 +981,6 @@ private:
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(pinState().toUtf8());
     }
 
-    // $XDG_RUNTIME_DIR/raster-left/groups.json, like the pins.
-    static QString groupsFile()
-    {
-        const QString pins = pinsFile();
-        return pins.isEmpty() ? QString() : QFileInfo(pins).path() + QStringLiteral("/groups.json");
-    }
-    void loadGroups()
-    {
-        QFile f(groupsFile());
-        if (f.open(QIODevice::ReadOnly)) m_groups = QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
-    }
-    void saveGroups()
-    {
-        const QString path = groupsFile();
-        if (path.isEmpty()) return;
-        QDir().mkpath(QFileInfo(path).path());
-        QFile f(path);
-        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            f.write(QJsonDocument(QJsonObject::fromVariantMap(m_groups)).toJson(QJsonDocument::Compact));
-    }
-    // Windows that are gone leave their group; an empty group goes, and with it its "shown".
-    void pruneGroups(const QStringList &ids)
-    {
-        QVariantList groups;
-        QStringList alive;
-        for (const QVariant &v : m_groups.value(QStringLiteral("groups")).toList()) {
-            QVariantMap g = v.toMap();
-            QStringList w = g.value(QStringLiteral("windows")).toStringList();
-            w.removeIf([&ids](const QString &id) { return !ids.contains(id); });
-            if (w.isEmpty()) continue;
-            g.insert(QStringLiteral("windows"), w);
-            groups << g;
-            alive << g.value(QStringLiteral("id")).toString();
-        }
-        QVariantMap shown = m_groups.value(QStringLiteral("shown")).toMap();
-        for (auto it = shown.begin(); it != shown.end();)
-            it = alive.contains(it.value().toMap().value(QStringLiteral("group")).toString()) ? std::next(it) : shown.erase(it);
-        QVariantMap next = m_groups;
-        next.insert(QStringLiteral("groups"), groups);
-        next.insert(QStringLiteral("shown"), shown);
-        setGroups(next);
-    }
-
     void loadWidgets()
     {
         const QStringList known = knownWidgets();
@@ -1084,8 +1011,6 @@ private:
     QStringList m_pins;
     QStringList m_held, m_above;                   // what the KWin script holds (setPinHold)
     QString m_minimizeTarget;
-    QVariantMap m_groups;
-    QVariantMap m_parents;
     QVariantList m_transfers;
     struct Part { qint64 size; qint64 at; double speed; qint64 grew; };   // a .part as last measured
     QString m_downloadDir;
@@ -1096,6 +1021,8 @@ private:
     QDBusServiceWatcher *m_transferWatch = nullptr;
     bool m_canConstrain = true;
     QJsonObject m_request;
+    QVariantMap m_rooms;
+    QString m_roomsRequest;
     QRect m_surface;
     QVariantList m_previewItems;
     bool m_open = false;

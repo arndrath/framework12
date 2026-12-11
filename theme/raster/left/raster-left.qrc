@@ -2,9 +2,9 @@
     <qresource prefix="/raster-left">
         <file alias="Main.qml">qml/Main.qml</file>
         <file alias="Bar.qml">qml/Bar.qml</file>
+        <file alias="Minimap.qml">qml/Minimap.qml</file>
         <file alias="Preview.qml">qml/Preview.qml</file>
         <file alias="Widgets.qml">qml/Widgets.qml</file>
-        <file alias="Groups.qml">qml/Groups.qml</file>
         <file alias="TabletBar.qml">qml/TabletBar.qml</file>
     </qresource>
 </RCC>

@@ -6,6 +6,7 @@ const vm = require("vm"), fs = require("fs"), path = require("path");
 const src = fs.readFileSync(path.join(__dirname, "../rasterrooms/contents/code/main.js"), "utf8");
 
 const signal = () => ({ connect() {} });
+const sent = [];                 // what the script sent raster-left (setRooms)
 const D1 = { id: "d1" }, D2 = { id: "d2" };
 const AREA = { x: 0, y: 36, width: 1248, height: 924 };
 const stack = [];
@@ -24,12 +25,12 @@ function W(name, x, y, w, h, minW, minH) {
 }
 const ctx = {
     console, Math, JSON, Object, Map, Set, String, isFinite, NaN,
-    readConfig: (k, d) => d, registerShortcut() {}, callDBus(...a) { a[a.length - 1](); },
+    readConfig: (k, d) => d, registerShortcut() {}, callDBus(...a) { const f = a[a.length - 1]; if (typeof f === "function") f(); else if (a[3] === "setRooms") sent.push(JSON.parse(f)); },
     QTimer: class { constructor() { this.timeout = signal(); } start() {} },
     KWin: { MaximizeArea: 2 }, options: {},
     workspace: { screens: [{ name: "eDP-1" }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
-                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(),
+                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(), currentDesktopChanged: signal(),
                  activeWindow: null, raiseWindow() {}, cursorPos: { x: -1, y: -1 },
                  showOutline() {}, hideOutline() {} },
 };
@@ -38,7 +39,7 @@ const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
                  removeWindow, targetAt, rectOf, clone, describe, find,
-                 zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
+                 zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom, report, request };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
 
@@ -197,6 +198,25 @@ check("room before B+C: A", z(), "A");
 T.zoomTo([B, C]);
 T.removeWindow(B);
 check("B closed in the zoomed room: C is what is left", z(), "C");
+
+// 9. the minimap: the layout in parts of the free paper, the zoom marked
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500); C = W("C", 0, 0, 400, 500);
+T.dockEdge(A, "left", 0.3); T.dockEdge(B, "right", 0.3); T.dockBeside(C, B, "bottom");
+T.zoomTo([B, C]);
+T.report(true);
+let rep = sent[sent.length - 1];
+check("minimap: three fields", rep.fields.map(f => f.id + ":" + [f.x, f.y, f.width, f.height].join(",")).join(" "),
+      "A:0,0,0.5,1 B:0.5,0,0.5,0.5 C:0.5,0.5,0.5,0.5");
+check("minimap: the zoom", JSON.stringify(rep.zoom), JSON.stringify({ x: 0.5, y: 0, width: 0.5, height: 1 }));
+T.request(JSON.stringify({ op: "all" }));
+check("request all", z(), "all");
+T.request(JSON.stringify({ op: "in", win: "C" }));
+check("request in toward C", z(), "v[B 0.50, C 0.50]");
+T.request(JSON.stringify({ op: "dock", win: "A", target: "C", side: "right" }));
+check("request dock A right of C", d(), "v[B 0.50, h[C 0.50, A 0.50] 0.50]");
+T.request(JSON.stringify({ op: "undock", win: "C" }));
+check("request undock C", d(), "v[B 0.50, A 0.50]");
 
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);
