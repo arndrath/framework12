@@ -479,11 +479,21 @@ function zoomWindow() {
     return a && contains(n, a) ? a : null;
 }
 // The room one level in that holds that window: it always lies in the room that opens.
+// One level in: the smallest room round that window that holds at least two shown windows,
+// inside the zoom. A window alone only as the last step (double click, Meta+Z).
 function zoomInTarget(toward) {
     const n = zoomNode() || model;
     if (n.kind !== "split") return null;
     const w = toward || zoomWindow();
-    return w ? n.kids.find(k => visible(k) && contains(k, w)) || null : null;
+    if (!w || !contains(n, w)) return null;
+    let best = null;
+    (function down(k) {                                  // from n down to w's leaf
+        if (k.kind !== "split") return;
+        if (k !== n && shownIn(k).length >= 2) best = k;
+        const c = k.kids.find(c => contains(c, w));
+        if (c) down(c);
+    })(n);
+    return best;
 }
 function zoomIn(toward) {
     const k = zoomInTarget(toward);
@@ -769,7 +779,8 @@ function deserialise(o) {
 // without zoom (minimums kept), in parts of the free paper: {desktop, enabled, area, zoom,
 // fields: [{id, x, y, width, height}]}. The bar asks for something by invoking the shortcut
 // "RasterRoomsRequest"; the script then fetches it (takeRoomsRequest): {op: "in", win} one level
-// in toward that window, {op: "alone", win} that window alone, {op: "all"}, {op: "dock", win, target, side} next to that window (docked
+// in toward that window, {op: "alone", win} that window alone, {op: "all"}, {op: "swap", win,
+// target} the two change places, {op: "divide", path, index, at} a divider dragged (live), {op: "dock", win, target, side} next to that window (docked
 // or free), {op: "undock", win} free again, where it was before it docked.
 
 function idOf(w) { return w.internalId.toString(); }
@@ -803,16 +814,58 @@ function report(force) {
     const z = zoomNode();
     let zoomRect = null;
     // clone() makes new nodes: walk both trees side by side
-    (function walk(orig, copy) {
+    // dividers: between two shown kids of a room, {path, index (of the kid before it), dir,
+    // at (where it is, as a part of the paper along dir), x, y, width, height (the line)}
+    const dividers = [];
+    (function walk(orig, copy, path) {
         if (orig === z) zoomRect = part(m.get(copy));
         if (orig.kind === "win" && !orig.hidden && m.has(copy)) fields.push(Object.assign({ id: idOf(orig.w) }, part(m.get(copy))));
-        if (orig.kind === "split") orig.kids.forEach((k, i) => { if (m.has(copy.kids[i])) walk(k, copy.kids[i]); });
-    })(model, m.keys().next().value);
+        if (orig.kind !== "split") return;
+        const vis = orig.kids.map((k, i) => i).filter(i => m.has(copy.kids[i]));
+        for (let j = 0; j + 1 < vis.length; ++j) {
+            const r = m.get(copy.kids[vis[j]]), h = orig.dir === "h";
+            const line = h ? { x: r.x + r.width, y: r.y, width: 0, height: r.height } : { x: r.x, y: r.y + r.height, width: r.width, height: 0 };
+            dividers.push(Object.assign({ path: path, index: vis[j], dir: orig.dir }, part(line)));
+        }
+        orig.kids.forEach((k, i) => { if (m.has(copy.kids[i])) walk(k, copy.kids[i], path.concat([i])); });
+    })(model, m.keys().next().value, []);
     const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: a.width, height: a.height },
-                                  zoom: zoomRect, fields: enabled ? fields : [] });
+                                  zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [] });
     if (json === lastReport && !force) return;
     lastReport = json;
     callDBus(...LEFT, "setRooms", json);
+}
+
+// A divider dragged in the minimap: the kid before it and the one after share their place anew,
+// the line at "at" (a part of the paper along the room's direction), minimums kept. Live: the
+// tiles are built again at once, without gliding.
+function divide(path, index, at) {
+    let n = model;
+    for (const i of path) { if (n.kind !== "split" || !n.kids[i]) return false; n = n.kids[i]; }
+    if (n.kind !== "split" || !isFinite(at)) return false;
+    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+    const j = vis.indexOf(index);
+    if (j < 0 || j + 1 >= vis.length) return false;
+    const i1 = vis[j], i2 = vis[j + 1];
+    readBack(model);
+    // where n is: laid out as report() does
+    const a = area(), m = rects(model, { x: 0, y: 0, width: a.width, height: a.height });
+    const r = m.get(n), h = n.dir === "h";
+    if (!r) return false;
+    const len = h ? r.width : r.height, start = h ? r.x : r.y;
+    const vsum = vis.reduce((s, i) => s + n.sizes[i], 0);
+    const px = s => s / vsum * len;
+    let before = 0;
+    for (const i of vis) { if (i === i1) break; before += px(n.sizes[i]); }
+    const both = px(n.sizes[i1]) + px(n.sizes[i2]);
+    const min1 = minLen(n.kids[i1], n.dir), min2 = minLen(n.kids[i2], n.dir);
+    if (min1 + min2 > both) return false;
+    const want = at * (h ? a.width : a.height) - start - before;
+    const l1 = Math.max(min1, Math.min(both - min2, want));
+    const total = n.sizes[i1] + n.sizes[i2];
+    n.sizes[i1] = l1 / both * total;
+    n.sizes[i2] = total - n.sizes[i1];
+    return true;
 }
 
 function request(json) {
@@ -824,6 +877,18 @@ function request(json) {
     if (q.op === "all") zoomTo(null);
     else if (q.op === "in" && w && find(w)) zoomIn(w);
     else if (q.op === "alone" && w && find(w)) zoomTo([w]);
+    else if (q.op === "swap" && w && find(w)) {
+        const t = byId(q.target), a = find(w), b = t ? find(t) : null;
+        if (!b || t === w) { report(true); return; }
+        readBack(model);
+        const na = a.node, nb = b.node;
+        [na.w, nb.w] = [nb.w, na.w];
+        [na.hidden, nb.hidden] = [nb.hidden, na.hidden];
+        const ar = area();
+        if (!fits(model, ar.width, ar.height)) { [na.w, nb.w] = [nb.w, na.w]; [na.hidden, nb.hidden] = [nb.hidden, na.hidden]; report(true); return; }
+        glide(build);
+    }
+    else if (q.op === "divide") { if (divide(q.path || [], q.index, q.at)) build(); else report(true); }
     else if (q.op === "undock" && w && find(w)) {
         readBack(model);
         const g = floatGeo.get(w);

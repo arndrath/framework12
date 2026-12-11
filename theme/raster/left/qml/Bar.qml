@@ -11,8 +11,8 @@
 //             show only these), in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
 //             A window dragged onto the bar is minimised: a line shows where it will go.
-//   Rooms     the minimap of the rooms (Minimap.qml): the docked windows of the rooms desktop
-//             to scale; click zooms in, drag docks or undocks. Only on that desktop.
+//             On the rooms desktop (rasterrooms) "Windows" starts with the minimap of the docked
+//             windows (Minimap.qml); the layers under it are the windows that are not docked.
 //   Widgets   simple functions under the windows: media (Widgets.qml).
 //   Only what is there shows: no windows, no "Windows"; no widget with something to show, no
 //   "Widgets". Right click on the free part of the bar: the widget menu (show / hide).
@@ -499,13 +499,20 @@ Rectangle {
 
             Item { width: 1; height: root.pad }
 
-            // 2. Rooms: the minimap of the rooms desktop (Minimap.qml), only there and only
-            //    when something is docked
-            Label { visible: minimap.shown; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Rooms") }
+            // 2. Windows: on the rooms desktop the minimap of the docked windows (Minimap.qml),
+            //    then, after a fine line and without a label of their own, the windows that are
+            //    not docked as layers. Elsewhere only the layers.
+            Label { visible: minimap.shown || root.layerWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Minimap { id: minimap; bar: root }
-
-            // 3. Windows, as layers (only if there are any)
-            Label { visible: root.layerWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
+            Item {
+                visible: minimap.shown && root.layerWins.length > 0
+                width: parent.width; height: root.unit
+                Rectangle {
+                    x: root.pad; width: parent.width - 2 * root.pad; height: 1 / root.dpr
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.line
+                }
+            }
             Item {
                 id: layers
                 visible: root.layerWins.length > 0
@@ -619,9 +626,9 @@ Rectangle {
                 }
             }
 
-            Item { visible: root.layerWins.length > 0; width: 1; height: root.pad }
+            Item { visible: minimap.shown || root.layerWins.length > 0; width: 1; height: root.pad }
 
-            // 4. Widgets (Widgets.qml), only those with something to show
+            // 3. Widgets (Widgets.qml), only those with something to show
             Widgets { id: widgetSection; bar: root }
         }
 

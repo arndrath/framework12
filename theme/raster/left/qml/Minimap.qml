@@ -29,14 +29,14 @@ Item {
 
     visible: shown
     width: parent ? parent.width : 0
-    height: shown ? paper.height + 2 * bar.pad : 0
+    height: shown ? paper.height : 0
 
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
 
     // the paper, to scale
     Rectangle {
         id: paper
-        x: bar.pad; y: bar.pad
+        x: bar.pad; y: 0
         width: map.width - 2 * bar.pad
         height: Math.round(width * map.ratio)
         color: "#1a1a1a"

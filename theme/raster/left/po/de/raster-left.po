@@ -85,8 +85,5 @@ msgstr "Präsentieren"
 msgid "Desktop"
 msgstr "Desktop"
 
-msgid "Rooms"
-msgstr "Räume"
-
 msgid "Release to float"
 msgstr "Loslassen zum Lösen"

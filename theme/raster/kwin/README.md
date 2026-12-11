@@ -98,7 +98,7 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
 - no gaps: from two shown docked windows on (minimised ones do not count) they fill the whole free paper; two that come together get half each (left + right = half each); only a single docked window leaves the rest free. A window that is undocked, moved, minimised or closed gives its place to its neighbours (half each if there is one on both sides)
 - minimum sizes are kept: along a room's direction they add up, across it the biggest counts. A dock that would not fit is not offered (no outline; released there, the window stays free). If the free paper shrinks later (a side opens), what does not fit keeps its minimum size and reaches over its neighbour
 - the outline is where the window will really be: the drop is tried on a copy of the model
-- while it is dragged, the veil shows where it will go: raster-left lays paper (#f4f4f2, half) over the rest of the screen and draws the active line (#111111, 2 device px) round that room, on a surface that clicks and drags go through (`setVeil`; KWin's own outline is always dark); KWin's drag-to-edge tiling and maximising are off during the drag (restored after the other scripts' handlers)
+- while it is dragged, the veil shows where it will go: raster-left dims the rest of the screen (black at 28 %) and draws a line round that room that reads on any window (#111111 inside its edge, #f4f4f2 outside, 2 device px each), on a surface that clicks and drags go through (`setVeil`; KWin's own outline is always dark); KWin's drag-to-edge tiling and maximising are off during the drag (restored after the other scripts' handlers)
 - docked windows sit flush (tile padding 0). Resizing a docked window moves the edge into the room: the neighbour on that side gives or takes the difference (KWin itself takes a window out of its tile when it is resized; the script docks it again). The neighbours follow on release, not live
 - minimised: its place goes to the neighbours; back: the same place. Dragged away: undocked, KWin gives it its own size back. Escape puts it back into its room
 - not docked: dialogs and transient windows, windows that cannot move or resize, the sides, rulers, KRunner, and the resource classes in `[Script-rasterrooms] Exclude=` (comma separated)
@@ -110,7 +110,7 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
   | Keys | Gesture | |
   |---|---|---|
   | Meta+Shift+↑ | Meta + 2 fingers together | one level out |
-  | Meta+Shift+↓ | Meta + 2 fingers apart | one level in: to the room with the window under the pointer (no window there: the active one; a floating one: nothing). That window always lies in the room that opens |
+  | Meta+Shift+↓ | Meta + 2 fingers apart | one level in: to the smallest room round the window under the pointer that holds at least two windows (no window there: the active one; a floating one: nothing). A window alone only with Meta+Z or a double click in the minimap |
   | Meta+Z | | the active window alone; again: back |
   | Meta+Shift+Z | | everything (Meta+Escape is System Monitor's) |
   | Meta+Ctrl+, / Meta+Ctrl+. | | back / forward (the last 50 zooms) |
