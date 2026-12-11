@@ -38,7 +38,7 @@ const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
                  removeWindow, targetAt, rectOf, clone, describe, find,
-                 zoomIn, zoomOut, zoomInTarget, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
+                 zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
 
@@ -82,6 +82,17 @@ A.minimized = true; T.find(A).node.hidden = true;
 check("A minimised: B fills", r(B), "0,36,1248,924");
 A.minimized = false; T.find(A).node.hidden = false;
 check("A back at its place", r(A), "624,36,624,924");
+
+// 4b. minimised windows do not count: two shown ones still get half each
+reset();
+const M1 = W("M1", 0, 0, 400, 500);
+T.dockEdge(M1, "left", 0.3);
+M1.minimized = true; T.find(M1).node.hidden = true;
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500);
+T.dockEdge(A, "left", 0.3);
+check("next to a minimised one: A alone leaves the rest free", T.describe(T.model).indexOf("·") >= 0, true);
+T.dockEdge(B, "right", 0.3);
+check("A and B: half each of what is shown", r(B), "624,36,624,924");
 
 // 5. rooms in rooms
 reset();
@@ -173,6 +184,16 @@ stack.pop();
 ctx.workspace.cursorPos = { x: -1, y: -1 };
 check("pointer over nothing: the active window's room", T.describe(T.zoomInTarget()), "A");
 
+T.zoomTo([B]);
+T.zoomNeighbour(1);
+check("next room: C under B", z(), "C");
+T.zoomNeighbour(1);
+check("no room after C: stays", z(), "C");
+T.zoomNeighbour(-1);
+check("room before: B", z(), "B");
+T.zoomTo([B, C]);
+T.zoomNeighbour(-1);
+check("room before B+C: A", z(), "A");
 T.zoomTo([B, C]);
 T.removeWindow(B);
 check("B closed in the zoomed room: C is what is left", z(), "C");

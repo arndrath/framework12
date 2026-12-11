@@ -97,7 +97,7 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
 **10. Rooms** (script `rasterrooms`, fractal window manager stage 1, KWin side). Only on the second virtual desktop (`[Script-rasterrooms] Desktop=2`) and eDP-1; the first desktop stays as it is. Windows dock to each other; the room tree is KWin's own tile tree of that desktop (`workspace.rootTile(screen, desktop)`, tiles in tiles at any depth, saved by KWin in `kwinrc` `[Tiling][desktop][screen]`).
 - drag a window to the edge of the free paper (24 px): it docks next to everything on that side, as wide as it is (15–50 %)
 - drag it to the edge of another window (the outer 30 %): docked, it docks beside it (half of its place; at the edge two docked neighbours share there is one target, in between, each gives a third); free-floating, the two make a room (alone on the paper it fills it, otherwise it docks next to everything on the side where the floating window is). The middle does nothing yet (tabs, stage 3)
-- no gaps: from two docked windows on they fill the whole free paper; two that come together get half each (left + right = half each); only a single docked window leaves the rest free. A window that is undocked, moved, minimised or closed gives its place to its neighbours (half each if there is one on both sides)
+- no gaps: from two shown docked windows on (minimised ones do not count) they fill the whole free paper; two that come together get half each (left + right = half each); only a single docked window leaves the rest free. A window that is undocked, moved, minimised or closed gives its place to its neighbours (half each if there is one on both sides)
 - minimum sizes are kept: along a room's direction they add up, across it the biggest counts. A dock that would not fit is not offered (no outline; released there, the window stays free). If the free paper shrinks later (a side opens), what does not fit keeps its minimum size and reaches over its neighbour
 - the outline is where the window will really be: the drop is tried on a copy of the model
 - while it is dragged, KWin's own outline (dark, no corners, greyscale) shows where it will go. KWin hides that outline on every step of a move outside its own tile zones, so the script shows it again after each step; KWin's drag-to-edge tiling and maximising are off during the drag (restored after the other scripts' handlers)
@@ -115,14 +115,15 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
   | Meta+Shift+↓ | Meta + 2 fingers apart | one level in: to the room with the window under the pointer (no window there: the active one; a floating one: nothing). That window always lies in the room that opens |
   | Meta+Z | | the active window alone; again: back |
   | Meta+Shift+Z | | everything (Meta+Escape is System Monitor's) |
-  | Meta+[ / Meta+] | | back / forward (the last 50 zooms) |
+  | Meta+Ctrl+, / Meta+Ctrl+. | | back / forward (the last 50 zooms) |
+  | Meta+Alt+, / Meta+Alt+. | | the room before / after on the same level |
 
   While Meta is held (alone, or with Shift, and while pinching), KWin's outline (as for docking) shows the room one level in would open; it follows the pointer and each pinch step. InputActions tells the script: a keyboard trigger on Meta (and Meta+Shift) invokes the internal shortcuts `RasterRoomsMetaDown` / `RasterRoomsMetaUp`. InputActions ends that trigger at any further key, so after Meta+Shift+↓ the outline is gone until Meta (or Shift) is pressed again; a pinch does not end it
 
   The pinch comes from InputActions (`inputactions-rooms.yaml`, put into `~/.config/inputactions/config.yaml` by `rooms.fish`, under `touchpad: gestures:`, and `inputactions-rooms-keyboard.yaml` under `keyboard: gestures:`; the 3-finger swipes stay as they are): one step for each quarter of pinch, as long as Meta is held. Without Meta, two fingers pinch as before (zoom in the browser)
 - **motion**: the effect `rasterroomsglide` lets windows glide 0.34 s (OutCubic, as `rasterslide`) to where the script puts them: docking, undocking neighbours, Escape, zoom. Before it changes the tiles, the script invokes the internal shortcut `RasterRoomsGlide` over kglobalaccel; the reply comes after the effect is armed, so the script changes the tiles in the reply (without the effect: after 150 ms). Changes that come within 0.4 s glide, those from 0.2 s before too. A window moved or resized by hand is left alone. With *Animation speed: Instant* nothing glides
 
-Not yet (stage 2): the path in the top bar; too small windows as paper, icon and title, too small rooms as a tile with their lines, double click to zoom in (the QML scene effect from stage 0); the neighbour room (no key proposed yet).
+Not yet (stage 2): the path in the top bar; too small windows as paper, icon and title, too small rooms as a tile with their lines, double click to zoom in (the QML scene effect from stage 0); .
 
 Model tests without KWin: `node tools/rooms-test.js`.
 
