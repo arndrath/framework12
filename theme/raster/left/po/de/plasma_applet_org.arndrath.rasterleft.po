@@ -14,5 +14,5 @@ msgstr "Seitenleiste öffnen"
 msgid "Close sidebar"
 msgstr "Seitenleiste schließen"
 
-msgid "Meta+Backspace · 3 fingers right"
-msgstr "Meta+Backspace · 3 Finger nach rechts"
+msgid "Meta+Backspace · top left corner"
+msgstr "Meta+Backspace · Ecke oben links"

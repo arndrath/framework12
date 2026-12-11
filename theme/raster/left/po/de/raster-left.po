@@ -23,8 +23,8 @@ msgstr "Passwörter"
 msgid "Windows"
 msgstr "Fenster"
 
-msgid "Meta+Backspace · 3 fingers →"
-msgstr "Meta+Backspace · 3 Finger →"
+msgid "Meta+Backspace · top left corner"
+msgstr "Meta+Backspace · Ecke oben links"
 
 msgid "Remove from sidebar"
 msgstr "Aus der Seitenleiste entfernen"

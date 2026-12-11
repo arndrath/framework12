@@ -17,6 +17,8 @@
 //                            there, on that side (a light half shows which side)
 //   drag a field out of the minimap: it floats again, where it was before it docked
 //   drag a divider (the line between two fields): both sides change, live
+// The right side (terminal), when it is open, is a field of its own at the right: only to keep
+// the scale, nothing to do with it.
 // The script sends the layout (rasterLeft.rooms) after every change; requests go back through
 // rasterLeft.roomsRequest. The fields are kept while only their places change (the repeater
 // counts them), so a drag that is going on is not cut off by the live updates.
@@ -167,6 +169,28 @@ Item {
                     enabled: field.roomy
                     hoverEnabled: true
                     onClicked: if (field.win) bar.closeWindow(field.win)
+                }
+            }
+        }
+
+        // The right side (the terminal), when it is open: it takes its part of the screen, so
+        // it shows to scale; only a measure, nothing to do with it.
+        Repeater {
+            model: map.rooms.sides || []
+            delegate: Rectangle {
+                required property var modelData
+                x: modelData.x * paper.width; y: modelData.y * paper.height
+                width: modelData.width * paper.width; height: modelData.height * paper.height
+                color: "#0d0d0d"
+                border.width: 1 / bar.dpr
+                border.color: bar.line
+                Text {
+                    anchors { fill: parent; margins: 4 }
+                    text: i18n("Terminal")
+                    color: bar.quieter
+                    font.family: bar.labelFont
+                    font.pixelSize: bar.labelSize
+                    elide: Text.ElideRight
                 }
             }
         }

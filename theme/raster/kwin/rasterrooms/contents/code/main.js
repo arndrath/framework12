@@ -331,14 +331,28 @@ function place(n, t) {
     const pr = t.relativeGeometry, ag = t.absoluteGeometry;
     keepMins(n, n.dir === "h" ? ag.width : ag.height);
     const sizes = scale(vis.map(i => n.sizes[i]));
-    let at = n.dir === "h" ? pr.x : pr.y;
+    // Each edge between two tiles on whole device pixels (and whole logical px): otherwise KWin
+    // rounds each window on its own and a hairline of paper shows between two of them (at 125 %
+    // a logical px is 1.25 device px: 659 px are 823.75).
+    const h = n.dir === "h", a0 = h ? ag.x : ag.y, alen = h ? ag.width : ag.height;
+    const r0 = h ? pr.x : pr.y, rlen = h ? pr.width : pr.height, g = grid();
+    let acc = 0, prev = r0;
     for (let j = 0; j < tiles.length - 1; ++j) {
-        const len = sizes[j] * (n.dir === "h" ? pr.width : pr.height);
-        tiles[j].relativeGeometry = n.dir === "h" ? { x: at, y: pr.y, width: len, height: pr.height }
-                                                  : { x: pr.x, y: at, width: pr.width, height: len };
-        at += len;
+        acc += sizes[j] * alen;
+        const edge = Math.round((a0 + acc) / g) * g;
+        const rel = r0 + (edge - a0) / alen * rlen;
+        tiles[j].relativeGeometry = h ? { x: prev, y: pr.y, width: rel - prev, height: pr.height }
+                                      : { x: pr.x, y: prev, width: pr.width, height: rel - prev };
+        prev = rel;
     }
     vis.forEach((i, j) => place(n.kids[i], tiles[j]));
+}
+
+// The smallest step in logical px that is a whole number of device pixels (125 %: 4 px = 5).
+function grid() {
+    const o = output(), dpr = o && o.devicePixelRatio ? o.devicePixelRatio : 1;
+    for (let k = 1; k <= 10; ++k) if (Math.abs(k * dpr - Math.round(k * dpr)) < 1e-6) return k;
+    return 1;
 }
 
 // Build KWin's tiles from the model. Off: no tiles, every window back where it was.
@@ -804,12 +818,24 @@ function rects(n, r, out) {
     return out;
 }
 let lastReport = "";
+// What the minimap shows to scale: from the free paper's left edge (the left bar is open while
+// it is seen) to the screen's right edge, so the right side (the terminal) shows as what it
+// takes; as high as the free paper.
+function mapArea() {
+    const o = output(), a = area();
+    if (!o) return null;
+    return { x: a.x, y: a.y, width: o.geometry.x + o.geometry.width - a.x, height: a.height };
+}
 function report(force) {
-    const d = desktop(), a = area();
-    if (!d) return;
+    const d = desktop(), a = area(), ref = mapArea();
+    if (!d || !ref) return;
     const m = rects(clone(model), { x: 0, y: 0, width: a.width, height: a.height });
-    const part = r => ({ x: +(r.x / a.width).toFixed(4), y: +(r.y / a.height).toFixed(4),
-                         width: +(r.width / a.width).toFixed(4), height: +(r.height / a.height).toFixed(4) });
+    // parts of the minimap's paper: the free paper and, right of it, the right side if it is open
+    const part = r => ({ x: +((r.x + a.x - ref.x) / ref.width).toFixed(4), y: +((r.y + a.y - ref.y) / ref.height).toFixed(4),
+                         width: +(r.width / ref.width).toFixed(4), height: +(r.height / ref.height).toFixed(4) });
+    const sides = [];
+    if (ref.x + ref.width - (a.x + a.width) >= 1)
+        sides.push(Object.assign({ kind: "right" }, part({ x: a.width, y: 0, width: ref.x + ref.width - (a.x + a.width), height: a.height })));
     const fields = [];
     const z = zoomNode();
     let zoomRect = null;
@@ -829,8 +855,8 @@ function report(force) {
         }
         orig.kids.forEach((k, i) => { if (m.has(copy.kids[i])) walk(k, copy.kids[i], path.concat([i])); });
     })(model, m.keys().next().value, []);
-    const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: a.width, height: a.height },
-                                  zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [] });
+    const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: ref.width, height: ref.height },
+                                  zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [], sides: sides });
     if (json === lastReport && !force) return;
     lastReport = json;
     callDBus(...LEFT, "setRooms", json);
@@ -860,7 +886,8 @@ function divide(path, index, at) {
     const both = px(n.sizes[i1]) + px(n.sizes[i2]);
     const min1 = minLen(n.kids[i1], n.dir), min2 = minLen(n.kids[i2], n.dir);
     if (min1 + min2 > both) return false;
-    const want = at * (h ? a.width : a.height) - start - before;
+    const ref = mapArea();
+    const want = at * (h ? ref.width : ref.height) - start - before;
     const l1 = Math.max(min1, Math.min(both - min2, want));
     const total = n.sizes[i1] + n.sizes[i2];
     n.sizes[i1] = l1 / both * total;
@@ -876,7 +903,7 @@ function request(json) {
     const w = q.win ? byId(q.win) : null;
     if (q.op === "all") zoomTo(null);
     else if (q.op === "in" && w && find(w)) zoomIn(w);
-    else if (q.op === "alone" && w && find(w)) zoomTo([w]);
+    else if (q.op === "alone" && w && find(w)) { if (sameZoom(zoom, [w])) zoomOut(); else zoomTo([w]); }
     else if (q.op === "swap" && w && find(w)) {
         const t = byId(q.target), a = find(w), b = t ? find(t) : null;
         if (!b || t === w) { report(true); return; }
@@ -920,7 +947,31 @@ function request(json) {
 registerShortcut("RasterRoomsRequest", "Raster Rooms (internal): request from the bar", "", () => {
     callDBus(...LEFT, "takeRoomsRequest", request);
 });
-workspace.currentDesktopChanged.connect(() => report(true));
+
+// The free paper changes (a side or the left bar opens, a panel): KWin moves its tiles, but the
+// windows in them keep their old size. Build again, a moment later, when nothing is dragged.
+const refit = new QTimer();
+refit.singleShot = true;
+refit.interval = 80;
+refit.timeout.connect(() => {
+    if (drag || sizing || building) { refit.start(); return; }
+    readBack(model);
+    build();
+});
+let watchedRoot = null;
+function watchRoot() {
+    const r = root();
+    if (!r || r === watchedRoot) return;
+    watchedRoot = r;
+    r.absoluteGeometryChanged.connect(() => refit.start());
+}
+
+// KWin does not move the windows of a desktop that is not shown into their tiles: build again
+// when the rooms desktop comes.
+workspace.currentDesktopChanged.connect(() => {
+    if (roomsShown()) refit.start();
+    report(true);
+});
 
 // ---- windows -------------------------------------------------------------------------------
 
@@ -965,6 +1016,7 @@ for (const w of workspace.windowList()) hook(w);
 (function load() {
     const r = root();
     if (!r) { console.warn("rasterrooms: no screen " + SCREEN + " or desktop " + DESKTOP_NO); return; }
+    watchRoot();
     model = tidy(readTiles(r));
     fill();                                              // nothing docked: no layout from before
     for (const w of windowsIn(model)) floatGeo.set(w, rect(w.frameGeometry));

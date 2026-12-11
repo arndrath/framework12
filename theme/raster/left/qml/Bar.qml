@@ -112,7 +112,7 @@ Rectangle {
             list.push({ row: i, id: String(ids[0]), app: tasks.data(idx, R.AppId) || "",
                         title: tasks.data(idx, Qt.DisplayRole) || "", appName: tasks.data(idx, R.AppName) || "",
                         active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
-                        w: g ? g.width : 16, h: g ? g.height : 10, icon: tasks.data(idx, Qt.DecorationRole),
+                        w: g ? g.width : 16, h: g ? g.height : 10, icon: root.toolIcon(tasks.data(idx, R.AppId) || "") || tasks.data(idx, Qt.DecorationRole),
                         desktops: (tasks.data(idx, R.VirtualDesktops) || []).map(d => String(d)),
                         allDesktops: tasks.data(idx, R.IsOnAllVirtualDesktops) === true })
         }
@@ -141,6 +141,8 @@ Rectangle {
     }
     Component.onCompleted: refresh()
 
+    // a window's icon: its program's at the top if it is there (same theme, same size)
+    function toolIcon(app) { const t = rasterLeft.tools.find(t => t.app === app); return t ? t.icon : "" }
     function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
     function closeWindow(w) { tasks.requestClose(tasks.index(w.row, 0)) }
@@ -777,7 +779,7 @@ Rectangle {
         Label {
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
-            text: i18n("Meta+Backspace · 3 fingers →")
+            text: i18n("Meta+Backspace · top left corner")
             opacity: barHover.hovered && rasterLeft.minimizeTarget === "" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }

@@ -17,7 +17,7 @@ KDE Plasma theme for my Framework 12. Idea: **paper and frame** – content sits
 | `kwin/` | KWin script + effects: windows make room for the right side and the left bar, which slide in and out; minimised windows slide out to the left (see `kwin/README.md`) |
 | `decoration/` | Window decoration (Aurorae): paper title bar, minimise = arrow to the left, maximise / restore = corners out / in (see `decoration/README.md`) |
 | `rulers/` | Rulers on the desk in the windows' tone (canvas `#f4f4f2` ground, ticks like the grid dots), top and left, with a pointer mark (see `rulers/README.md`) |
-| `left/` | Left bar: tools, running programs, live previews; panel icon, Meta+Backspace, 3 fingers right (see `left/README.md`) |
+| `left/` | Left bar: tools, running programs, live previews; panel icon, Meta+Backspace, top left corner (see `left/README.md`) |
 | `frame/` | `RasterFrame.qml`: dot grid on black, gear as vault door with dial, twinkle, snow – shared by lock screen and login |
 | `lockscreen/` | Lock screen „vault door“ (see `lockscreen/README.md`) |
 | `login/` | Login screen background: the door without the wheel, as a wallpaper plugin for the Plasma Login Manager (see `login/README.md`) |

@@ -94,6 +94,8 @@
 #include <QQmlEngine>
 #include <QQuickView>
 #include <QScreen>
+#include <QIcon>
+#include <QHash>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -135,6 +137,16 @@ const Role ROLES[] = {
     {"net.thunderbird.Thunderbird", kli18n("Mail"), false},
     {"proton-pass", kli18n("Passwords"), false},
 };
+
+// Icons whose picture is drawn smaller than the others in the icon theme (YAMIS): a sibling of
+// the same theme in the usual size. preferences-system fills 104 of 160 px, systemsettings 136
+// like Files, Internet, Mail and Passwords.
+const QHash<QString, QString> ICON_SIZES = {{QStringLiteral("preferences-system"), QStringLiteral("systemsettings")}};
+QString evenIcon(const QString &icon)
+{
+    const QString other = ICON_SIZES.value(icon);
+    return !other.isEmpty() && QIcon::hasThemeIcon(other) ? other : icon;
+}
 
 const QStringList NEW_WINDOW_ACTIONS = {QStringLiteral("new-window"), QStringLiteral("NewWindow"), QStringLiteral("new_window")};
 
@@ -753,7 +765,7 @@ private:
             if (label.isEmpty()) label = df.readName();
             const QString icon = df.readIcon();
             m_tools.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("app"), app},
-                                       {QStringLiteral("icon"), icon.isEmpty() ? app : icon},
+                                       {QStringLiteral("icon"), evenIcon(icon.isEmpty() ? app : icon)},
                                        {QStringLiteral("plus"), hasPlus(app)}});
         }
         Q_EMIT toolsChanged();

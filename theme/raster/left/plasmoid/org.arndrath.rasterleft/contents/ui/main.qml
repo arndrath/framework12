@@ -42,7 +42,7 @@ PlasmoidItem {
     fullRepresentation: toggle
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     toolTipMainText: root.open ? i18n("Close sidebar") : i18n("Open sidebar")
-    toolTipSubText: i18n("Meta+Backspace · 3 fingers right")
+    toolTipSubText: i18n("Meta+Backspace · top left corner")
 
     // Raster tokens: topink for the name; the icon follows the colour scheme.
     readonly property color topink: "#f2f2f2"
