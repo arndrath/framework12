@@ -1,0 +1,120 @@
+// Raster Rooms: tests of the room model, without KWin (node tools/rooms-test.js).
+// The script runs with a few stand-ins for KWin's objects; KWin's tiles are not built here
+// (rootTile is missing), only the model and the drop targets are checked.
+"use strict";
+const vm = require("vm"), fs = require("fs"), path = require("path");
+const src = fs.readFileSync(path.join(__dirname, "../rasterrooms/contents/code/main.js"), "utf8");
+
+const signal = () => ({ connect() {} });
+const D1 = { id: "d1" }, D2 = { id: "d2" };
+const AREA = { x: 0, y: 36, width: 1248, height: 924 };
+const stack = [];
+function W(name, x, y, w, h, minW, minH) {
+    const o = { resourceClass: name, caption: name, frameGeometry: { x, y, width: w, height: h },
+                minSize: { width: minW || 100, height: minH || 100 }, minimized: false, deleted: false,
+                normalWindow: true, transient: false, moveable: true, resizeable: true, fullScreen: false,
+                layer: 2, skipTaskbar: false, onAllDesktops: false, desktops: [D2], output: { name: "eDP-1" },
+                internalId: { toString: () => name },
+                interactiveMoveResizeStarted: signal(), interactiveMoveResizeFinished: signal(),
+                minimizedChanged: signal(), desktopsChanged: signal() };
+    Object.defineProperty(o, "width", { get: () => o.frameGeometry.width });
+    Object.defineProperty(o, "height", { get: () => o.frameGeometry.height });
+    stack.push(o);
+    return o;
+}
+const ctx = {
+    console, Math, JSON, Object, Map, Set, String, isFinite, NaN,
+    readConfig: (k, d) => d, registerShortcut() {},
+    QTimer: class { constructor() { this.timeout = signal(); } start() {} },
+    KWin: { MaximizeArea: 2 }, options: {},
+    workspace: { screens: [{ name: "eDP-1" }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
+                 clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
+                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(),
+                 showOutline() {}, hideOutline() {} },
+};
+vm.createContext(ctx);
+const quiet = console.warn; console.warn = () => {};
+vm.runInContext(src + `
+globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockPair,
+                 removeWindow, targetAt, rectOf, clone, describe, find };`, ctx);
+console.warn = quiet;
+const T = ctx.T;
+
+let failed = 0;
+function check(name, got, want) {
+    const ok = got === want;
+    if (!ok) failed++;
+    console.log((ok ? "ok   " : "FAIL ") + name + (ok ? "" : "\n     got  " + got + "\n     want " + want));
+}
+const d = () => T.describe(T.model);
+const reset = () => { T.model = T.free(); stack.length = 0; };
+const r = (w) => { const x = T.rectOf(T.clone(T.model), w, AREA); return x ? [x.x, x.y, x.width, x.height].map(Math.round).join(",") : "none"; };
+
+// 1. one docked window leaves the rest free; a second one: no gap, half and half
+reset();
+let A = W("A", 100, 100, 400, 500), B = W("B", 600, 100, 400, 500), C = W("C", 300, 300, 400, 500);
+T.dockEdge(A, "left", 0.32);
+check("one window: rest stays free", d(), "h[A 0.32, · 0.68]");
+T.dockEdge(B, "right", 0.32);
+check("left + right: half each, no gap", d(), "h[A 0.50, B 0.50]");
+check("B fills the right half", r(B), "624,36,624,924");
+
+// 2. a third beside A, then it goes: the neighbours grow
+T.dockBeside(C, A, "right");
+check("beside A: half of A", d(), "h[A 0.25, C 0.25, B 0.50]");
+T.removeWindow(C);
+check("C undocked: both neighbours grow", d(), "h[A 0.38, B 0.63]");
+T.removeWindow(A);
+check("A undocked: B takes all", d(), "B");
+
+// 3. moving: undock and dock at the other side, no gap on the right
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500);
+T.dockEdge(A, "left", 0.32); T.dockEdge(B, "right", 0.32);
+T.removeWindow(A); T.dockEdge(A, "right", 0.32);
+check("A moved to the right edge: the two share it", d(), "h[B 0.50, A 0.50]");
+check("A ends at the right edge, no gap", r(A), "624,36,624,924");
+
+// 4. minimised: the neighbours take its place, back: the same place
+A.minimized = true; T.find(A).node.hidden = true;
+check("A minimised: B fills", r(B), "0,36,1248,924");
+A.minimized = false; T.find(A).node.hidden = false;
+check("A back at its place", r(A), "624,36,624,924");
+
+// 5. rooms in rooms
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500); C = W("C", 0, 0, 400, 500);
+T.dockEdge(A, "left", 0.3); T.dockEdge(B, "right", 0.3); T.dockBeside(C, B, "bottom");
+check("C under B", d(), "h[A 0.50, v[B 0.50, C 0.50] 0.50]");
+T.removeWindow(B);
+check("B goes: C takes the right half", d(), "h[A 0.50, C 0.50]");
+
+// 6. a free-floating window is a target too: the two make a room
+reset();
+const F = W("F", 100, 200, 500, 600), G = W("G", 700, 200, 400, 500);
+let t = T.targetAt({ x: 590, y: 400 }, G);
+check("pointer at F's right edge: pair", t && t.kind + " " + t.side, "pair right");
+check("outline where G will be", t && [t.rect.x, t.rect.y, t.rect.width, t.rect.height].map(Math.round).join(","), "624,36,624,924");
+T.dockPair(G, F, "right");
+check("F + G fill the paper", d(), "h[F 0.50, G 0.50]");
+const H = W("H", 400, 300, 300, 300);
+T.removeWindow(G);
+const K = W("K", 450, 350, 300, 300);
+t = T.targetAt({ x: 455, y: 500 }, K);
+check("floating H in front of docked F: pair with H", t && t.kind + " " + (t.target && t.target.caption), "pair H");
+
+// 7. minimum sizes: two wide programs do not fit side by side
+reset();
+const S1 = W("Settings", 0, 0, 930, 650, 930, 650), S2 = W("Bambu", 0, 0, 851, 549, 851, 549);
+T.dockEdge(S1, "left", 0.5);
+check("one wide window docks", d(), "h[Settings 0.50, · 0.50]");
+t = T.targetAt({ x: 1240, y: 500 }, S2);
+check("a second wide one at the right edge: no target", t, null);
+const Small = W("Small", 0, 0, 300, 300, 200, 100);
+t = T.targetAt({ x: 1240, y: 500 }, Small);
+check("a small one fits: target", t && t.kind, "edge");
+T.dockEdge(Small, "right", 0.24);
+check("Settings keeps its minimum width", r(S1), "0,36,930,924");
+
+console.log(failed ? failed + " failed" : "all passed");
+process.exit(failed ? 1 : 0);

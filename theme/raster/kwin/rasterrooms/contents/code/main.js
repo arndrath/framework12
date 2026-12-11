@@ -3,13 +3,14 @@
 // Only on one virtual desktop (the second one; [Script-rasterrooms] Desktop=2) and only on the
 // built-in screen. The first desktop stays as it is.
 //
-// Windows dock to each other: drag a window to the edge of a docked window and it docks next
-// to it; drag it to the edge of the free paper and it docks next to everything on that side.
-// Docking at the opposite side leaves free paper in between. While a window is dragged, KWin's
-// outline shows where it will go. Docked windows sit flush, without gaps; dragging the edge
-// between two of them changes both (KWin's own tiles do that). A minimised window gives its
-// place to its neighbours and gets it back when it comes back. Dragging a docked window away
-// undocks it.
+// Windows dock to each other: drag a window to the edge of another window (docked or free) and
+// it docks next to it (with a free one, the two make a room); drag it to the edge of the free
+// paper and it docks next to everything on that side. While a window is dragged, KWin's outline
+// shows where it will go. No gaps: from two docked windows on they fill the whole free paper
+// (two that come together get half each); only a single docked window leaves the rest free.
+// Docked windows sit flush; resizing one moves the edge to its neighbour. A window that is
+// undocked, moved, minimised or closed gives its place to its neighbours (a minimised one gets
+// it back). Minimum sizes are kept; a dock that would not fit is not offered.
 //
 // The room tree is KWin's own tile tree of that desktop (workspace.rootTile(screen, desktop)):
 // a room is a tile split into tiles, at any depth. The script keeps its own model of it
@@ -131,57 +132,123 @@ function tidy(n) {
     return n;
 }
 
+// A kid of a room goes; its place goes to its neighbours: half to each, or all to the one there.
+function giveAway(p, i) {
+    const size = p.sizes[i], l = i - 1, r = i + 1;
+    if (l >= 0 && r < p.kids.length) { p.sizes[l] += size / 2; p.sizes[r] += size / 2; }
+    else if (l >= 0) p.sizes[l] += size;
+    else if (r < p.kids.length) p.sizes[r] += size;
+    p.kids.splice(i, 1);
+    p.sizes.splice(i, 1);
+    p.sizes = scale(p.sizes);
+}
+
+// No gaps in rooms: from two docked windows on, they fill the whole free paper. Only a single
+// docked window leaves the rest free. Two windows that just came together (joined) share it half
+// and half.
+function fill(joined) {
+    model = tidy(model);
+    const n = windowsIn(model).length;
+    if (n === 0) { model = free(); return; }
+    if (n === 1) return;
+    (function out(node) {
+        if (node.kind !== "split") return;
+        for (let i = node.kids.length - 1; i >= 0; --i) if (node.kids[i].kind === "free") giveAway(node, i);
+        node.kids.forEach(out);
+    })(model);
+    model = tidy(model);
+    if (joined && n === 2 && model.kind === "split" && model.kids.length === 2) model.sizes = [0.5, 0.5];
+}
+
+// A window leaves its room: the neighbours grow into its place.
 function removeWindow(w) {
     const f = find(w);
     if (!f) return false;
     if (!f.parent) model = free();
-    else {
-        const p = f.parent, i = f.index, size = p.sizes[i];
-        // free paper right next to it takes the place; otherwise the neighbours share it
-        const n = [i - 1, i + 1].find(j => j >= 0 && j < p.kids.length && p.kids[j].kind === "free");
-        if (n !== undefined) p.sizes[n] += size;
-        p.kids.splice(i, 1);
-        p.sizes.splice(i, 1);
-        p.sizes = scale(p.sizes);
-    }
-    model = tidy(model);
+    else giveAway(f.parent, f.index);
+    fill();
     return true;
 }
 
-// Next to everything on one side of the free paper.
-function dockEdge(w, side, share) {
-    const axis = axisOf(side), first = firstOf(side), leaf = win(w);
+// Next to everything on one side of the free paper. A node: a window's leaf or a new room.
+function dockEdgeNode(leaf, side, share) {
+    const axis = axisOf(side), first = firstOf(side), was = windowsIn(model).length;
     if (model.kind === "split" && model.dir === axis) {
-        const end = first ? 0 : model.kids.length - 1;
-        if (model.kids[end].kind === "free" && model.sizes[end] - share >= 0.1) model.sizes[end] -= share;   // from the free paper
-        else model.sizes = model.sizes.map(s => s * (1 - share));
+        model.sizes = model.sizes.map(s => s * (1 - share));
         if (first) { model.kids.unshift(leaf); model.sizes.unshift(share); }
         else { model.kids.push(leaf); model.sizes.push(share); }
     } else {
         model = split(axis, first ? [leaf, model] : [model, leaf], first ? [share, 1 - share] : [1 - share, share]);
     }
-    model = tidy(model);
+    fill(was <= 1);
 }
+function dockEdge(w, side, share) { dockEdgeNode(win(w), side, share); }
 
-// Next to a docked window: half of its place, or from free paper right there if there is some.
+// Next to a docked window: half of its place (fill() then closes any gap).
 function dockBeside(w, target, side) {
     const f = find(target);
     if (!f) return;
-    const axis = axisOf(side), first = firstOf(side), leaf = win(w);
+    const axis = axisOf(side), first = firstOf(side), leaf = win(w), was = windowsIn(model).length;
     const p = f.parent;
     if (p && p.dir === axis) {
-        const n = first ? f.index - 1 : f.index + 1;
         const half = p.sizes[f.index] / 2;
-        if (n >= 0 && n < p.kids.length && p.kids[n].kind === "free" && p.sizes[n] - half >= 0.05) p.sizes[n] -= half;
-        else p.sizes[f.index] = half;
+        p.sizes[f.index] = half;
         const at = first ? f.index : f.index + 1;
         p.kids.splice(at, 0, leaf);
         p.sizes.splice(at, 0, half);
-        p.sizes = scale(p.sizes);
     } else {
         replace(f.node, split(axis, first ? [leaf, f.node] : [f.node, leaf], [0.5, 0.5]));
     }
-    model = tidy(model);
+    fill(was <= 1);
+}
+
+// Next to a free-floating window: the two make a room. Nothing docked yet: the room fills the
+// free paper. Otherwise it docks next to everything, on the side where the floating window is.
+function dockPair(w, target, side) {
+    const axis = axisOf(side), first = firstOf(side);
+    const room = split(axis, first ? [win(w), win(target)] : [win(target), win(w)], [0.5, 0.5]);
+    if (!windowsIn(model).length) { model = room; fill(true); return; }
+    const a = area(), g = target.frameGeometry;
+    const left = g.x + g.width / 2 < a.x + a.width / 2;
+    dockEdgeNode(room, left ? "left" : "right", 0.5);
+}
+
+// ---- minimum sizes ----------------------------------------------------------------------------
+//
+// A window cannot get smaller than its minimum size. Along a room's direction the minimums add
+// up, across it the biggest counts. A dock that would not fit is not offered (no outline, the
+// window stays free). When the free paper shrinks later (a side opens), what does not fit any
+// more keeps its minimum size and KWin lets it reach over its neighbour.
+function minLen(n, axis) {
+    if (n.kind === "free" || (n.kind === "win" && n.hidden)) return 0;
+    if (n.kind === "win") return axis === "h" ? n.w.minSize.width : n.w.minSize.height;
+    const vis = n.kids.filter(visible);
+    return n.dir === axis ? vis.reduce((a, k) => a + minLen(k, axis), 0) : Math.max(0, ...vis.map(k => minLen(k, axis)));
+}
+function fits(n, w, h) {
+    return minLen(n, "h") <= w + 1 && minLen(n, "v") <= h + 1;
+}
+// Sizes of a room's visible kids raised to their minimums, taken from those with room to spare.
+function keepMins(n, len) {
+    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+    const total = vis.reduce((a, i) => a + n.sizes[i], 0);
+    const mins = vis.map(i => minLen(n.kids[i], n.dir) / Math.max(1, len) * total);
+    if (mins.reduce((a, b) => a + b, 0) > total) return;          // does not fit: as it is
+    for (let round = 0; round < 4; ++round) {
+        let need = 0, spare = 0;
+        vis.forEach((i, j) => { if (n.sizes[i] < mins[j]) need += mins[j] - n.sizes[i]; else spare += n.sizes[i] - mins[j]; });
+        if (need <= 1e-6 || spare <= 0) return;
+        vis.forEach((i, j) => {
+            if (n.sizes[i] < mins[j]) n.sizes[i] = mins[j];
+            else n.sizes[i] -= (n.sizes[i] - mins[j]) / spare * Math.min(need, spare);
+        });
+    }
+}
+
+function clone(n) {
+    if (n.kind === "win") return { kind: "win", w: n.w, hidden: n.hidden };
+    if (n.kind === "free") return free();
+    return split(n.dir, n.kids.map(clone), n.sizes.slice());
 }
 
 // ---- KWin's tiles --------------------------------------------------------------------------
@@ -219,7 +286,8 @@ function place(n, t) {
         tiles = tiles.slice(0, -1).concat(more);
     }
     if (!tiles || tiles.length !== vis.length) { console.warn("rasterrooms: could not split a tile"); return; }
-    const pr = t.relativeGeometry;
+    const pr = t.relativeGeometry, ag = t.absoluteGeometry;
+    keepMins(n, n.dir === "h" ? ag.width : ag.height);
     const sizes = scale(vis.map(i => n.sizes[i]));
     let at = n.dir === "h" ? pr.x : pr.y;
     for (let j = 0; j < tiles.length - 1; ++j) {
@@ -291,44 +359,68 @@ function edgesOff(off) {
     }
 }
 
-// {kind: "edge"|"beside", side, rect, target?} or null
+// Where a window is in a model, laid out on the free paper (minimums kept, as build() does).
+function rectOf(n, w, r) {
+    if (n.kind === "win") return n.w === w ? r : null;
+    if (n.kind !== "split") return null;
+    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+    if (vis.length === 1) return rectOf(n.kids[vis[0]], w, r);
+    keepMins(n, n.dir === "h" ? r.width : r.height);
+    const sizes = scale(vis.map(i => n.sizes[i]));
+    let at = n.dir === "h" ? r.x : r.y;
+    for (let j = 0; j < vis.length; ++j) {
+        const len = sizes[j] * (n.dir === "h" ? r.width : r.height);
+        const kr = n.dir === "h" ? { x: at, y: r.y, width: len, height: r.height } : { x: r.x, y: at, width: r.width, height: len };
+        const got = rectOf(n.kids[vis[j]], w, kr);
+        if (got) return got;
+        at += len;
+    }
+    return null;
+}
+
+// What dropping here would do: {kind: "edge"|"beside"|"pair", side, share, target, rect} or null.
+// "beside": next to a docked window, "pair": next to a free-floating one (the two make a room).
+// The outline is where the window would really be; a dock that does not fit gives nothing.
 function targetAt(p, w) {
     const a = area();
     const inside = p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height;
     if (!inside) return null;
+    let t = null;
     const share = s => Math.max(MIN_SHARE, Math.min(MAX_SHARE, s));
-    if (p.x < a.x + EDGE) { const s = share(w.width / a.width); return { kind: "edge", side: "left", share: s, rect: { x: a.x, y: a.y, width: a.width * s, height: a.height } }; }
-    if (p.x >= a.x + a.width - EDGE) { const s = share(w.width / a.width); return { kind: "edge", side: "right", share: s, rect: { x: a.x + a.width * (1 - s), y: a.y, width: a.width * s, height: a.height } }; }
-    if (p.y < a.y + EDGE) { const s = share(w.height / a.height); return { kind: "edge", side: "top", share: s, rect: { x: a.x, y: a.y, width: a.width, height: a.height * s } }; }
-    if (p.y >= a.y + a.height - EDGE) { const s = share(w.height / a.height); return { kind: "edge", side: "bottom", share: s, rect: { x: a.x, y: a.y + a.height * (1 - s), width: a.width, height: a.height * s } }; }
-    for (const o of windowsIn(model)) {
-        if (o === w || o.minimized || o.deleted) continue;
-        const g = o.frameGeometry;
-        if (p.x < g.x || p.x >= g.x + g.width || p.y < g.y || p.y >= g.y + g.height) continue;
+    if (p.x < a.x + EDGE) t = { kind: "edge", side: "left", share: share(w.width / a.width) };
+    else if (p.x >= a.x + a.width - EDGE) t = { kind: "edge", side: "right", share: share(w.width / a.width) };
+    else if (p.y < a.y + EDGE) t = { kind: "edge", side: "top", share: share(w.height / a.height) };
+    else if (p.y >= a.y + a.height - EDGE) t = { kind: "edge", side: "bottom", share: share(w.height / a.height) };
+    else {
+        // the window in front under the pointer: docked, or free on this desktop
+        const docked = windowsIn(model);
+        const under = workspace.stackingOrder.slice().reverse().find(o => o !== w && !o.minimized && !o.deleted
+            && (docked.indexOf(o) >= 0 || dockable(o))
+            && p.x >= o.frameGeometry.x && p.x < o.frameGeometry.x + o.frameGeometry.width
+            && p.y >= o.frameGeometry.y && p.y < o.frameGeometry.y + o.frameGeometry.height);
+        if (!under) return null;
+        const g = under.frameGeometry;
         const fx = (p.x - g.x) / g.width, fy = (p.y - g.y) / g.height;
         const d = { left: fx, right: 1 - fx, top: fy, bottom: 1 - fy };
-        const side = Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b);
+        const side = Object.keys(d).reduce((x, y) => d[x] <= d[y] ? x : y);
         if (d[side] > BAND) return null;                 // the middle: nothing (tabs come later)
-        const r = { x: g.x, y: g.y, width: g.width, height: g.height };
-        // where dockBeside() will put it: from free paper right there, or half of the window
-        const f = find(o), axis = axisOf(side), first = firstOf(side);
-        if (f && f.parent && f.parent.dir === axis) {
-            const n = first ? f.index - 1 : f.index + 1, p = f.parent, half = p.sizes[f.index] / 2;
-            if (n >= 0 && n < p.kids.length && p.kids[n].kind === "free" && p.sizes[n] - half >= 0.05) {
-                const len = (axis === "h" ? g.width : g.height) / 2;
-                if (side === "left") return { kind: "beside", side: side, target: o, rect: { x: g.x - len, y: g.y, width: len, height: g.height } };
-                if (side === "right") return { kind: "beside", side: side, target: o, rect: { x: g.x + g.width, y: g.y, width: len, height: g.height } };
-                if (side === "top") return { kind: "beside", side: side, target: o, rect: { x: g.x, y: g.y - len, width: g.width, height: len } };
-                return { kind: "beside", side: side, target: o, rect: { x: g.x, y: g.y + g.height, width: g.width, height: len } };
-            }
-        }
-        if (side === "left") r.width /= 2;
-        else if (side === "right") { r.x += g.width / 2; r.width /= 2; }
-        else if (side === "top") r.height /= 2;
-        else { r.y += g.height / 2; r.height /= 2; }
-        return { kind: "beside", side: side, target: o, rect: r };
+        t = { kind: docked.indexOf(under) >= 0 ? "beside" : "pair", side: side, target: under };
     }
-    return null;
+    // try it on a copy
+    const saved = model;
+    model = clone(model);
+    apply(w, t);
+    const ok = fits(model, a.width, a.height);
+    const r = ok ? rectOf(clone(model), w, rect(a)) : null;
+    model = saved;
+    if (!r) return null;
+    t.rect = r;
+    return t;
+}
+function apply(w, t) {
+    if (t.kind === "edge") dockEdge(w, t.side, t.share);
+    else if (t.kind === "beside") dockBeside(w, t.target, t.side);
+    else dockPair(w, t.target, t.side);
 }
 
 // Resizing a docked window: KWin takes it out of its tile. Afterwards the edge it moved goes
@@ -420,8 +512,8 @@ function dragFinished(w) {
     }
     if (!d.target) return;                                // free on the paper (KWin gave it its own size back)
     floatGeo.set(w, d.before || d.from);
-    if (d.target.kind === "edge") dockEdge(w, d.target.side, d.target.share);
-    else dockBeside(w, d.target.target, d.target.side);
+    if (d.target.kind === "pair" && !floatGeo.has(d.target.target)) floatGeo.set(d.target.target, rect(d.target.target.frameGeometry));
+    apply(w, d.target);
     build();
 }
 
@@ -482,7 +574,7 @@ for (const w of workspace.windowList()) hook(w);
     const r = root();
     if (!r) { console.warn("rasterrooms: no screen " + SCREEN + " or desktop " + DESKTOP_NO); return; }
     model = tidy(readTiles(r));
-    if (!windowsIn(model).length) model = free();        // nothing docked: no layout from before
+    fill();                                              // nothing docked: no layout from before
     for (const w of windowsIn(model)) floatGeo.set(w, rect(w.frameGeometry));
     build();
     log("loaded: " + describe(model));
