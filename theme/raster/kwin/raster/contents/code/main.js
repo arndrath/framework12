@@ -9,8 +9,7 @@
 //    middle of the free area.
 // 6. Left bar (Block 4): the shortcut Meta+Backspace toggles it over D-Bus (org.raster.Left).
 // 7. Layers (Block 4, A2): the bar lists the windows in stacking order. This script tells it the
-//    order, applies a new order or pins it asks for, and holds pinned windows in place. Groups
-//    of windows (the bar keeps them) use the same way: minimise, bring back, go to a desktop.
+//    order, applies a new order or pins it asks for, and holds pinned windows in place.
 // 8. Drag a window onto the open left bar: it is minimised and goes back to where it was.
 // 9. Tablet mode: windows maximised and without title bar, back to their old place afterwards.
 // 5. Rulers (Block 2): the rulers are drawn by raster-rulers (theme/raster/rulers), a layer-shell
@@ -342,12 +341,6 @@ registerShortcut("RasterLeftToggle", "Raster: Toggle Left Sidebar", "Meta+Backsp
 //             of its layer that is below it now must stay below it, every one above stays
 //             above (workspace.constrain). Activating a window lifts it only up to just under a
 //             pin. A pin on the window in front is "keep above".
-//   desktop   go to this virtual desktop first (id)
-//   unminimize, minimize   window ids: brought back before the order is applied, minimised
-//             after it (a group shown, or the state from before back). Pinned windows are
-//             never minimised this way.
-// With the order the script also tells the bar which dialogs belong to which main window
-// (setParents, "dialog:main" pairs): a dialog goes into its main window's group.
 // Without workspace.constrain (a later KWin may drop it) a pin is only a place in the bar's
 // list, and the window in front still goes to "keep above"; one line goes to the journal.
 //
@@ -371,21 +364,12 @@ function isLayer(w) {
 function idOf(w) { return w.internalId.toString(); }
 function layersTopFirst() { return workspace.stackingOrder.filter(isLayer).reverse(); }
 
-let lastStack = "", lastParents = "";
-// The main window of a dialog (through dialogs of dialogs), or null.
-function mainOf(w) {
-    let m = w;
-    for (let i = 0; i < 8 && m.transient && m.transientFor; ++i) m = m.transientFor;
-    return m !== w && isLayer(m) ? m : null;
-}
+let lastStack = "";
 const stackTimer = new QTimer();
 stackTimer.singleShot = true;
 stackTimer.interval = 0;
 stackTimer.timeout.connect(() => {
-    const layers = layersTopFirst();
-    const p = layers.map(w => [w, mainOf(w)]).filter(([, m]) => !!m).map(([w, m]) => idOf(w) + ":" + idOf(m)).join(" ");
-    if (p !== lastParents) { lastParents = p; callDBus(...LEFT, "setParents", p); }
-    const s = layers.map(idOf).join(" ");
+    const s = layersTopFirst().map(idOf).join(" ");
     if (s === lastStack) return;
     lastStack = s;
     callDBus(...LEFT, "setStack", s);
@@ -475,14 +459,6 @@ function applyRequest(json) {
     let req;
     try { req = JSON.parse(json); } catch (e) { console.warn("raster: bad window order request: " + e); return; }
     const all = byId();
-    if (req.desktop) {
-        const d = workspace.desktops.find(d => d.id === req.desktop);
-        if (d && d !== workspace.currentDesktop) workspace.currentDesktop = d;
-    }
-    for (const id of req.unminimize || []) {
-        const w = all.get(id);
-        if (w && w.minimized) w.minimized = false;
-    }
     if (Array.isArray(req.order)) {
         // The order from the bar is the user's: pinned windows included, they are held again
         // at their new place right after.
@@ -492,11 +468,6 @@ function applyRequest(json) {
         log("order " + wins.map(w => w.resourceClass).join(" > "));
     }
     if (Array.isArray(req.pins)) setPins(req.pins); else holdPins();
-    for (const id of req.minimize || []) {
-        const w = all.get(id);
-        if (w && !w.minimized && w.minimizable && !pins.has(w)) w.minimized = true;
-    }
-    if (req.minimize || req.unminimize) log("group: minimise " + (req.minimize || []).length + ", back " + (req.unminimize || []).length);
     const a = req.activate ? all.get(req.activate) : null;
     if (a) workspace.activeWindow = a;
     stackChanged();
@@ -506,7 +477,6 @@ function applyRequest(json) {
 // and the order, what KWin can do and where raster-left is go out again.
 registerShortcut("RasterApplyWindowOrder", "Raster (internal): apply window order", "", () => {
     lastStack = "";
-    lastParents = "";
     callDBus(...LEFT, "setStackInfo", canConstrain ? 1 : 0);
     reportRulers();                              // also where raster-left is (surfaceGeometry)
     callDBus(...LEFT, "setRightSide", !!sides.right);

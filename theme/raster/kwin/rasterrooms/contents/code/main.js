@@ -347,6 +347,7 @@ function build() {
     }
     building = false;
     log("built " + describe(model));
+    report();
 }
 function describe(n) {
     if (n.kind === "win") return (n.hidden ? "(" : "") + n.w.resourceClass + (n.hidden ? ")" : "");
@@ -464,14 +465,14 @@ function zoomWindow() {
     return a && contains(n, a) ? a : null;
 }
 // The room one level in that holds that window: it always lies in the room that opens.
-function zoomInTarget() {
+function zoomInTarget(toward) {
     const n = zoomNode() || model;
     if (n.kind !== "split") return null;
-    const w = zoomWindow();
+    const w = toward || zoomWindow();
     return w ? n.kids.find(k => visible(k) && contains(k, w)) || null : null;
 }
-function zoomIn() {
-    const k = zoomInTarget();
+function zoomIn(toward) {
+    const k = zoomInTarget(toward);
     if (k) zoomTo(windowsIn(k));
 }
 function zoomAlone() {
@@ -756,6 +757,100 @@ function deserialise(o) {
     if (o.kind === "free") return free();
     return tidy(split(o.dir, o.kids.map(deserialise), o.sizes));
 }
+
+// ---- the minimap in the left bar (raster-left) -----------------------------------------------
+//
+// After each change the script sends raster-left the layout of the whole room tree, as it is
+// without zoom (minimums kept), in parts of the free paper: {desktop, enabled, area, zoom,
+// fields: [{id, x, y, width, height}]}. The bar asks for something by invoking the shortcut
+// "RasterRoomsRequest"; the script then fetches it (takeRoomsRequest): {op: "in", win} one level
+// in toward that window, {op: "all"}, {op: "dock", win, target, side} next to that window (docked
+// or free), {op: "undock", win} free again, where it was before it docked.
+
+const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
+function idOf(w) { return w.internalId.toString(); }
+function byId(id) { return workspace.windowList().find(w => idOf(w) === id && !w.deleted) || null; }
+
+// node -> its rect, for every shown node of n laid out in r
+function rects(n, r, out) {
+    out = out || new Map();
+    out.set(n, r);
+    if (n.kind !== "split") return out;
+    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+    if (vis.length === 1) { rects(n.kids[vis[0]], r, out); return out; }
+    keepMins(n, n.dir === "h" ? r.width : r.height);
+    const sizes = scale(vis.map(i => n.sizes[i]));
+    let at = n.dir === "h" ? r.x : r.y;
+    vis.forEach((i, j) => {
+        const len = sizes[j] * (n.dir === "h" ? r.width : r.height);
+        rects(n.kids[i], n.dir === "h" ? { x: at, y: r.y, width: len, height: r.height } : { x: r.x, y: at, width: r.width, height: len }, out);
+        at += len;
+    });
+    return out;
+}
+let lastReport = "";
+function report(force) {
+    const d = desktop(), a = area();
+    if (!d) return;
+    const m = rects(clone(model), { x: 0, y: 0, width: a.width, height: a.height });
+    const part = r => ({ x: +(r.x / a.width).toFixed(4), y: +(r.y / a.height).toFixed(4),
+                         width: +(r.width / a.width).toFixed(4), height: +(r.height / a.height).toFixed(4) });
+    const fields = [];
+    const z = zoomNode();
+    let zoomRect = null;
+    // clone() makes new nodes: walk both trees side by side
+    (function walk(orig, copy) {
+        if (orig === z) zoomRect = part(m.get(copy));
+        if (orig.kind === "win" && !orig.hidden && m.has(copy)) fields.push(Object.assign({ id: idOf(orig.w) }, part(m.get(copy))));
+        if (orig.kind === "split") orig.kids.forEach((k, i) => { if (m.has(copy.kids[i])) walk(k, copy.kids[i]); });
+    })(model, m.keys().next().value);
+    const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: a.width, height: a.height },
+                                  zoom: zoomRect, fields: enabled ? fields : [] });
+    if (json === lastReport && !force) return;
+    lastReport = json;
+    callDBus(...LEFT, "setRooms", json);
+}
+
+function request(json) {
+    let q = null;
+    try { q = json ? JSON.parse(json) : null; } catch (e) { log("request: " + e); }
+    if (!q || !enabled) { report(true); return; }
+    log("request " + json);
+    const w = q.win ? byId(q.win) : null;
+    if (q.op === "all") zoomTo(null);
+    else if (q.op === "in" && w && find(w)) zoomIn(w);
+    else if (q.op === "undock" && w && find(w)) {
+        readBack(model);
+        const g = floatGeo.get(w);
+        removeWindow(w);
+        floatGeo.delete(w);
+        glide(() => { build(); if (g) w.frameGeometry = g; });
+    } else if (q.op === "dock" && w && dockable(w)) {
+        const t = byId(q.target);
+        if (!t || t === w || ["left", "right", "top", "bottom"].indexOf(q.side) < 0) { report(true); return; }
+        readBack(model);
+        const before = JSON.stringify(serialise(model));
+        if (find(w)) removeWindow(w);
+        const docked = !!find(t);
+        const target = { kind: docked ? (neighbourAt(t, q.side) ? "between" : "beside") : "pair", side: q.side, target: t };
+        if (!docked && !dockable(t)) { model = deserialise(JSON.parse(before)); report(true); return; }
+        apply(w, target);
+        const a = area();
+        if (!fits(model, a.width, a.height)) {               // does not fit: as it was
+            model = deserialise(JSON.parse(before));
+            report(true);
+            return;
+        }
+        if (!floatGeo.has(w)) floatGeo.set(w, rect(w.frameGeometry));
+        if (!docked && !floatGeo.has(t)) floatGeo.set(t, rect(t.frameGeometry));
+        glide(build);
+    }
+    report(true);
+}
+registerShortcut("RasterRoomsRequest", "Raster Rooms (internal): request from the bar", "", () => {
+    callDBus(...LEFT, "takeRoomsRequest", request);
+});
+workspace.currentDesktopChanged.connect(() => report(true));
 
 // ---- windows -------------------------------------------------------------------------------
 

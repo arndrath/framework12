@@ -85,20 +85,8 @@ msgstr "Präsentieren"
 msgid "Desktop"
 msgstr "Desktop"
 
-msgid "New group"
-msgstr "Neue Gruppe"
+msgid "Rooms"
+msgstr "Räume"
 
-msgid "Add to group ▸"
-msgstr "Zur Gruppe hinzufügen ▸"
-
-msgid "Remove from group"
-msgstr "Aus der Gruppe nehmen"
-
-msgid "Rename"
-msgstr "Umbenennen"
-
-msgid "Dissolve group"
-msgstr "Gruppe auflösen"
-
-msgid "Release to add to %1"
-msgstr "Loslassen: zu %1 hinzufügen"
+msgid "Release to float"
+msgstr "Loslassen zum Lösen"
