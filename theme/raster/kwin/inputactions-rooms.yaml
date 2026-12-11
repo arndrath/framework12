@@ -1,0 +1,19 @@
+    # raster-rooms begin (fish rooms.fish; --remove takes it out again)
+    # Meta + 2 Finger zusammen -> Raster Rooms eine Ebene heraus, auseinander -> hinein
+    - type: pinch
+      fingers: 2
+      direction: in
+      conditions: $keyboard_modifiers contains meta
+      actions:
+        - on: update
+          interval: 0.25
+          plasma_shortcut: kwin,RasterRoomsOut
+    - type: pinch
+      fingers: 2
+      direction: out
+      conditions: $keyboard_modifiers contains meta
+      actions:
+        - on: update
+          interval: 0.25
+          plasma_shortcut: kwin,RasterRoomsIn
+    # raster-rooms end

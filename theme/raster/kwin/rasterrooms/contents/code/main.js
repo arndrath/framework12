@@ -329,8 +329,11 @@ function build() {
     for (const k of [...r.tiles]) k.remove();
     r.padding = 0;
     tileOf = new Map();
-    if (enabled) place(model, r);
-    else {
+    if (enabled) {
+        const z = zoomNode();
+        place(z || model, r);
+        if (z) raise(z);
+    } else {
         for (const [w, g] of floatGeo) if (!w.deleted) w.frameGeometry = g;
         floatGeo.clear();
     }
@@ -354,6 +357,139 @@ function readTiles(t) {
     const ws = t.windows.filter(dockable);
     return ws.length ? win(ws[0]) : free();
 }
+
+// ---- zoom ------------------------------------------------------------------------------------
+//
+// A room or a window can fill the free paper: it is laid out alone in KWin's tiles, its windows
+// come to the front; the other docked windows stay out of the tiles, behind it. The zoom is kept
+// as the windows it shows; it is the smallest room that holds them all, so it survives rooms
+// being tidied up. A window of a room outside the zoom that becomes active (a click in the bar,
+// Alt+Tab) zooms out until it is in it. Dragging a window shows everything again.
+//
+// Keys: Meta+Shift+Up one level out, Meta+Shift+Down one level in (to the room with the active
+// window), Meta+Z the active window alone (again: back), Meta+Escape everything, Meta+[ back,
+// Meta+] forward. Meta + pinch with two fingers (InputActions) gives the level steps.
+
+let zoom = null;               // windows the zoom shows, or null: everything
+const back = [], ahead = [];   // the history: zooms (arrays of windows, or null)
+
+function contains(n, w) { return windowsIn(n).indexOf(w) >= 0; }
+function parentOf(node, n, p) {
+    n = n || model;
+    if (n === node) return p || null;
+    if (n.kind !== "split") return undefined;
+    for (const k of n.kids) { const r = parentOf(node, k, n); if (r !== undefined) return r; }
+    return undefined;
+}
+// The smallest room (or window) that holds the zoom's windows; null: everything.
+function zoomNode() {
+    if (!zoom) return null;
+    const ws = zoom.filter(w => !w.deleted && find(w) && !find(w).node.hidden);
+    if (!ws.length) return null;
+    let n = model;
+    for (;;) {
+        if (n.kind !== "split") break;
+        const k = n.kids.filter(k => ws.every(w => contains(k, w)));
+        if (k.length !== 1) break;
+        n = k[0];
+    }
+    return n === model ? null : n;
+}
+function raise(n) {
+    const ws = windowsIn(n).filter(w => !w.minimized && !w.deleted);
+    for (const w of ws) workspace.raiseWindow(w);
+    const a = workspace.activeWindow;
+    if (ws.length && ws.indexOf(a) < 0) workspace.activeWindow = ws[ws.length - 1];
+}
+
+// Geometry changes the script makes glide (effect rasterroomsglide, 0.34 s). The effect is armed
+// over kglobalaccel; the reply comes after the shortcut ran, so fn runs once the effect listens.
+// Without the effect (no reply in 150 ms), fn runs anyway.
+function glide(fn) {
+    let done = false;
+    const run = () => { if (!done) { done = true; fn(); } };
+    callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "RasterRoomsGlide", run);
+    const t = new QTimer();
+    t.singleShot = true;
+    t.interval = 150;
+    t.timeout.connect(run);
+    t.start();
+}
+
+function sameZoom(a, b) {
+    if (!a || !b) return a === b;
+    return a.length === b.length && a.every(w => b.indexOf(w) >= 0);
+}
+function zoomTo(ws, record) {
+    if (ws && !ws.length) ws = null;
+    if (ws && !zoomNodeOf(ws)) ws = null;              // that is everything
+    if (sameZoom(ws, zoom)) return;
+    if (record !== false) { back.push(zoom); ahead.length = 0; while (back.length > 50) back.shift(); }
+    readBack(model);
+    zoom = ws;
+    log("zoom " + (zoomNode() ? describe(zoomNode()) : "all"));
+    glide(build);
+}
+function zoomNodeOf(ws) { const saved = zoom; zoom = ws; const n = zoomNode(); zoom = saved; return n; }
+
+function current() {
+    const a = workspace.activeWindow;
+    return a && find(a) && !find(a).node.hidden ? a : null;
+}
+function zoomOut() {
+    const n = zoomNode();
+    if (!n) return;
+    const p = parentOf(n);
+    zoomTo(p && p !== model ? windowsIn(p) : null);
+}
+function zoomIn() {
+    const n = zoomNode() || model;
+    if (n.kind !== "split") return;
+    const a = current();
+    const vis = n.kids.filter(k => visible(k) && windowsIn(k).length);
+    const k = vis.find(k => a && contains(k, a)) || vis[0];
+    if (k) zoomTo(windowsIn(k));
+}
+function zoomAlone() {
+    const a = current();
+    if (!a) return;
+    if (sameZoom(zoom, [a])) { zoomBack(); return; }
+    zoomTo([a]);
+}
+function zoomBack() {
+    if (!back.length) return;
+    ahead.push(zoom);
+    zoomTo(back.pop(), false);
+}
+function zoomAhead() {
+    if (!ahead.length) return;
+    back.push(zoom);
+    zoomTo(ahead.pop(), false);
+}
+// Everything again, without gliding (a drag starts, the rooms are switched off).
+function unzoom() {
+    if (!zoom) return false;
+    back.push(zoom);
+    ahead.length = 0;
+    zoom = null;
+    return true;
+}
+
+workspace.windowActivated.connect(w => {
+    if (building || !w || !roomsShown()) return;
+    const n = zoomNode();
+    if (!n || contains(n, w) || !find(w)) return;
+    let p = n;                                           // out until it is in it
+    while (p && p !== model && !contains(p, w)) p = parentOf(p);
+    zoomTo(p && p !== model ? windowsIn(p) : null);
+});
+
+registerShortcut("RasterRoomsOut", "Raster Rooms: Zoom One Level Out", "Meta+Shift+Up", () => { if (roomsShown()) zoomOut(); });
+registerShortcut("RasterRoomsIn", "Raster Rooms: Zoom One Level In", "Meta+Shift+Down", () => { if (roomsShown()) zoomIn(); });
+registerShortcut("RasterRoomsAlone", "Raster Rooms: Window Alone", "Meta+Z", () => { if (roomsShown()) zoomAlone(); });
+registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Esc", () => { if (roomsShown()) zoomTo(null); });
+registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+[", () => { if (roomsShown()) zoomBack(); });
+registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+]", () => { if (roomsShown()) zoomAhead(); });
 
 // ---- dragging: where it would dock -----------------------------------------------------------
 
@@ -493,6 +629,8 @@ function dragStarted(w) {
     // the tile's geometry is not the window's own: keep what it had before it docked
     const before = floatGeo.get(w);
     drag = { w: w, from: rect(w.frameGeometry), undo: null, target: null, before: before || null };
+    const wasZoomed = unzoom();                          // dragging shows everything
+    if (wasZoomed && !find(w)) { readBack(model); build(); }
     if (find(w)) {
         readBack(model);
         drag.undo = JSON.stringify(serialise(model));
@@ -536,7 +674,7 @@ function dragFinished(w) {
     floatGeo.set(w, d.before || d.from);
     if (d.target.kind === "pair" && !floatGeo.has(d.target.target)) floatGeo.set(d.target.target, rect(d.target.target.frameGeometry));
     apply(w, d.target);
-    build();
+    glide(build);
 }
 
 // Model <-> plain data (for undo): windows by internalId.
@@ -584,6 +722,7 @@ workspace.cursorPosChanged.connect(() => dragMoved(workspace.cursorPos));
 
 registerShortcut("RasterRoomsFloat", "Raster Rooms: Float All / Dock Again", "Meta+Alt+F", () => {
     readBack(model);
+    unzoom();
     enabled = !enabled;
     log(enabled ? "dock again" : "float all");
     build();

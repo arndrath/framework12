@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Id": "rasterroomsglide",
+        "Name": "Raster Rooms Glide",
+        "Description": "Windows that the Raster Rooms script docks, undocks or zooms glide to their new place",
+        "Authors": [ { "Name": "arndrath" } ],
+        "Category": "Appearance",
+        "Version": "0.1",
+        "EnabledByDefault": false
+    },
+    "X-KDE-Ordering": 61,
+    "X-Plasma-API": "javascript"
+}

@@ -1,10 +1,15 @@
 #!/usr/bin/env fish
-# Raster Rooms: install (or update) the KWin script "rasterrooms" for this user.
+# Raster Rooms: install (or update) the KWin script "rasterrooms" and its effect
+# "rasterroomsglide" for this user.
 #   fish rooms.fish            install / update, switch on, (re)load
 #   fish rooms.fish --remove   switch off, uninstall, put back the tile layout of the rooms desktop
-# No sudo. Writes ~/.local/share/kwin/scripts/rasterrooms and ~/.config/kwinrc ([Plugins]
-# rasterroomsEnabled, KWin's own [Tiling] groups of the rooms desktop through the script) and the
-# shortcut Meta+Alt+F (kglobalshortcutsrc).
+# No sudo. Writes ~/.local/share/kwin/scripts/rasterrooms, ~/.local/share/kwin/effects/
+# rasterroomsglide, ~/.config/kwinrc ([Plugins] rasterroomsEnabled, rasterroomsglideEnabled,
+# KWin's own [Tiling] groups of the rooms desktop through the script), the shortcuts
+# (kglobalshortcutsrc: Meta+Alt+F, Meta+Shift+Up/Down, Meta+Z, Meta+Esc, Meta+[, Meta+]) and the
+# Meta + 2-finger pinch in ~/.config/inputactions/config.yaml (the block inputactions-rooms.yaml,
+# between "raster-rooms begin" and "end", under touchpad: gestures:; the file is copied once to
+# config.yaml.bak-raster-zoom before).
 # Before the first install it copies the [Tiling] groups of the rooms desktop (the second
 # virtual desktop, or [Script-rasterrooms] Desktop=) from kwinrc to
 #   ~/.local/share/raster/rooms-tiling-before.ini
@@ -13,6 +18,15 @@
 
 set here (dirname (status filename))
 set backup ~/.local/share/raster/rooms-tiling-before.ini
+set ia ~/.config/inputactions/config.yaml
+set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide
+
+# the pinch block out of the InputActions config
+function pinch_out
+    test -e $ia; or return
+    awk '/# raster-rooms begin/ { skip = 1 } !skip { print } /# raster-rooms end/ { skip = 0 }' $ia > $ia.tmp
+    and mv $ia.tmp $ia
+end
 
 function kwin_reconfigure
     gdbus call --session -d org.kde.KWin -o /KWin -m org.kde.KWin.reconfigure >/dev/null
@@ -41,8 +55,14 @@ if test "$argv[1]" = --remove
     kwin_reconfigure
     unload
     kpackagetool6 --type=KWin/Script -r rasterrooms >/dev/null
-    # its shortcut (Meta+Alt+F) out of kglobalshortcutsrc
-    gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel -m org.kde.KGlobalAccel.unregister kwin RasterRoomsFloat >/dev/null
+    kwriteconfig6 --file kwinrc --group Plugins --key rasterroomsglideEnabled --delete
+    gdbus call --session -d org.kde.KWin -o /Effects -m org.kde.kwin.Effects.unloadEffect rasterroomsglide >/dev/null
+    kpackagetool6 --type=KWin/Effect -r rasterroomsglide >/dev/null
+    # its shortcuts out of kglobalshortcutsrc
+    for s in $shortcuts
+        gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel -m org.kde.KGlobalAccel.unregister kwin $s >/dev/null
+    end
+    pinch_out
     if test -e $backup
         # [Tiling][desktop][screen] groups as they were before
         set group ''
@@ -67,6 +87,19 @@ end
 
 kpackagetool6 --type=KWin/Script -u $here/rasterrooms >/dev/null 2>&1
 or kpackagetool6 --type=KWin/Script -i $here/rasterrooms >/dev/null
+kpackagetool6 --type=KWin/Effect -u $here/rasterroomsglide >/dev/null 2>&1
+or kpackagetool6 --type=KWin/Effect -i $here/rasterroomsglide >/dev/null
 kwriteconfig6 --file kwinrc --group Plugins --key rasterroomsEnabled true
+kwriteconfig6 --file kwinrc --group Plugins --key rasterroomsglideEnabled true
 unload
+gdbus call --session -d org.kde.KWin -o /Effects -m org.kde.kwin.Effects.unloadEffect rasterroomsglide >/dev/null
 kwin_reconfigure
+gdbus call --session -d org.kde.KWin -o /Effects -m org.kde.kwin.Effects.loadEffect rasterroomsglide >/dev/null
+
+# Meta + 2-finger pinch: the block goes in again under "touchpad: gestures:"
+if test -e $ia
+    test -e $ia.bak-raster-zoom; or cp $ia $ia.bak-raster-zoom
+    pinch_out
+    awk -v f=$here/inputactions-rooms.yaml '{ print } /^  gestures:/ && !done { while ((getline l < f) > 0) print l; done = 1 }' $ia > $ia.tmp
+    and mv $ia.tmp $ia
+end
