@@ -5,7 +5,7 @@
 //
 // Windows dock to each other: drag a window to the edge of another window (docked or free) and
 // it docks next to it (with a free one, the two make a room); drag it to the edge of the free
-// paper and it docks next to everything on that side. While a window is dragged, KWin's outline
+// paper and it docks next to everything on that side. While a window is dragged, the veil (raster-left)
 // shows where it will go. No gaps: from two docked windows on they fill the whole free paper
 // (two that come together get half each); only a single docked window leaves the rest free.
 // Docked windows sit flush; resizing one moves the edge to its neighbour. A window that is
@@ -39,6 +39,20 @@ const EDGE = 24;              // px from the edge of the free paper: dock next t
 const BAND = 0.3;             // part of a docked window's width / height near its edge: dock beside it
 const MIN_SHARE = 0.15, MAX_SHARE = 0.5;
 const DOCK_LAYER = 3;
+
+// raster-left: the minimap and the veil (the room a dock or a zoom would take, drawn over the
+// screen: the rest half under paper, the active line round it; clicks go through). KWin's own
+// outline is always dark, and it hides it on every step of a move.
+const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
+let veiled = "";
+function veil(r) {
+    const o = output();
+    const v = r && o ? [Math.round(r.x - o.geometry.x), Math.round(r.y - o.geometry.y), Math.round(r.width), Math.round(r.height)] : [0, 0, 0, 0];
+    const key = v.join(",");
+    if (key === veiled) return;
+    veiled = key;
+    callDBus(...LEFT, "setVeil", v[0], v[1], v[2], v[3]);
+}
 
 let model = { kind: "free" };
 let enabled = true;
@@ -244,7 +258,7 @@ function dockPair(w, target, side) {
 // ---- minimum sizes ----------------------------------------------------------------------------
 //
 // A window cannot get smaller than its minimum size. Along a room's direction the minimums add
-// up, across it the biggest counts. A dock that would not fit is not offered (no outline, the
+// up, across it the biggest counts. A dock that would not fit is not offered (no veil, the
 // window stays free). When the free paper shrinks later (a side opens), what does not fit any
 // more keeps its minimum size and KWin lets it reach over its neighbour.
 function minLen(n, axis) {
@@ -528,23 +542,21 @@ registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+Ctrl+.", () 
 registerShortcut("RasterRoomsPrevious", "Raster Rooms: Previous Room", "Meta+Alt+,", () => { if (roomsShown()) zoomNeighbour(-1); });
 registerShortcut("RasterRoomsNext", "Raster Rooms: Next Room", "Meta+Alt+.", () => { if (roomsShown()) zoomNeighbour(1); });
 
-// While Meta is held, KWin's outline (the same as for docking) shows the room that one level in
+// While Meta is held, the veil (the same as for docking) shows the room that one level in
 // would open. InputActions tells the script: a keyboard trigger on Meta alone (and Meta+Shift)
 // invokes the internal shortcuts RasterRoomsMetaDown at its begin and RasterRoomsMetaUp at its
 // end. InputActions ends that trigger at any further key (Meta+Shift+Down ends it too); a pinch
-// does not, it runs on the touchpad. The outline follows the pointer and each step.
+// does not, it runs on the touchpad. The veil follows the pointer and each step.
 let metaHeld = false;
 const metaSafety = new QTimer();         // should the end never come
 metaSafety.singleShot = true;
 metaSafety.interval = 30000;
 metaSafety.timeout.connect(() => { metaHeld = false; metaOutline(); });
-let metaShown = false;
 function metaOutline() {
     if (drag) return;
     const k = metaHeld && roomsShown() ? zoomInTarget() : null;
     const t = k ? tileOf.get(k) : null;
-    if (t) { workspace.showOutline(rect(t.absoluteGeometry)); metaShown = true; }
-    else if (metaShown) { workspace.hideOutline(); metaShown = false; }
+    veil(t ? rect(t.absoluteGeometry) : null);
 }
 registerShortcut("RasterRoomsMetaDown", "Raster Rooms (internal): Meta pressed", "", () => {
     metaHeld = true;
@@ -560,10 +572,6 @@ workspace.cursorPosChanged.connect(() => { if (metaHeld) metaOutline(); });
 
 // ---- dragging: where it would dock -----------------------------------------------------------
 
-const outlineTimer = new QTimer();
-outlineTimer.singleShot = true;
-outlineTimer.interval = 0;
-outlineTimer.timeout.connect(() => { if (drag && drag.target) workspace.showOutline(drag.target.rect); });
 let edgeOptions = null;
 
 function edgesOff(off) {
@@ -603,7 +611,7 @@ function rectOf(n, w, r) {
 // What dropping here would do: {kind: "edge"|"beside"|"between"|"pair", side, share, target,
 // rect} or null. "beside": next to a docked window, "between": at the edge it shares with a
 // docked neighbour (the same target from both sides), "pair": next to a free-floating one.
-// The outline is where the window would really be; a dock that does not fit gives nothing.
+// The veil shows where the window would really be; a dock that does not fit gives nothing.
 function targetAt(p, w) {
     const a = area();
     const inside = p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height;
@@ -710,11 +718,8 @@ function dragMoved(p) {
     if (!drag) return;
     if (drag.w.deleted || !drag.w.move) return;
     const t = targetAt(p, drag.w);
-    // KWin hides its outline on every step of a move outside its own tile zones: show it again
-    // each time, after KWin has handled the step
-    const had = !!drag.target;
     drag.target = t;
-    if (t) outlineTimer.start(); else if (had) workspace.hideOutline();
+    veil(t ? t.rect : null);
 }
 function dragFinished(w) {
     if (sizing && sizing.w === w) {
@@ -726,7 +731,7 @@ function dragFinished(w) {
     if (!drag || drag.w !== w) return;
     const d = drag;
     drag = null;
-    workspace.hideOutline();
+    veil(null);
     edgesOff(false);
     // Escape: back where it started; KWin may also have put it back into a tile by itself
     const cancelled = !d.target && (!!w.tile || (Math.abs(w.frameGeometry.x - d.from.x) < 1 && Math.abs(w.frameGeometry.y - d.from.y) < 1));
@@ -767,7 +772,6 @@ function deserialise(o) {
 // in toward that window, {op: "all"}, {op: "dock", win, target, side} next to that window (docked
 // or free), {op: "undock", win} free again, where it was before it docked.
 
-const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
 function idOf(w) { return w.internalId.toString(); }
 function byId(id) { return workspace.windowList().find(w => idOf(w) === id && !w.deleted) || null; }
 
@@ -875,7 +879,7 @@ function hook(w) {
 workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
     hooked.delete(w);
-    if (drag && drag.w === w) { drag = null; workspace.hideOutline(); edgesOff(false); }
+    if (drag && drag.w === w) { drag = null; veil(null); edgesOff(false); }
     floatGeo.delete(w);
     if (find(w)) { readBack(model); removeWindow(w); build(); }
 });
