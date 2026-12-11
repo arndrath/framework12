@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "rasterrooms",
+        "Name": "Raster Rooms",
+        "Description": "Raster desktop: windows dock to each other in rooms on the second virtual desktop (KWin's tile tree)",
+        "Authors": [ { "Name": "arndrath" } ],
+        "Version": "0.1",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
