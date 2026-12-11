@@ -30,7 +30,7 @@ const ctx = {
     workspace: { screens: [{ name: "eDP-1" }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
                  windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(),
-                 activeWindow: null, raiseWindow() {},
+                 activeWindow: null, raiseWindow() {}, cursorPos: { x: -1, y: -1 },
                  showOutline() {}, hideOutline() {} },
 };
 vm.createContext(ctx);
@@ -38,7 +38,7 @@ const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
                  removeWindow, targetAt, rectOf, clone, describe, find,
-                 zoomIn, zoomOut, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
+                 zoomIn, zoomOut, zoomInTarget, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
 
@@ -154,6 +154,25 @@ T.zoomBack();
 check("back again: the room before", z(), "v[B 0.50, C 0.50]");
 T.zoomAhead();
 check("forward: everything", z(), "all");
+// the window under the pointer is in the room that opens, even if another one is active
+T.zoomTo(null);
+A.frameGeometry = { x: 0, y: 36, width: 624, height: 924 };
+B.frameGeometry = { x: 624, y: 36, width: 624, height: 462 };
+C.frameGeometry = { x: 624, y: 498, width: 624, height: 462 };
+ctx.workspace.activeWindow = A;
+ctx.workspace.cursorPos = { x: 900, y: 700 };
+T.zoomIn();
+check("pointer over C, A active: the room with C", z(), "v[B 0.50, C 0.50]");
+T.zoomIn();
+check("in again: C", z(), "C");
+T.zoomTo(null);
+const Fl = W("Floating", 800, 600, 200, 200);
+T.zoomIn();
+check("pointer over a floating window: nothing", z(), "all");
+stack.pop();
+ctx.workspace.cursorPos = { x: -1, y: -1 };
+check("pointer over nothing: the active window's room", T.describe(T.zoomInTarget()), "A");
+
 T.zoomTo([B, C]);
 T.removeWindow(B);
 check("B closed in the zoomed room: C is what is left", z(), "C");

@@ -6,10 +6,11 @@
 # No sudo. Writes ~/.local/share/kwin/scripts/rasterrooms, ~/.local/share/kwin/effects/
 # rasterroomsglide, ~/.config/kwinrc ([Plugins] rasterroomsEnabled, rasterroomsglideEnabled,
 # KWin's own [Tiling] groups of the rooms desktop through the script), the shortcuts
-# (kglobalshortcutsrc: Meta+Alt+F, Meta+Shift+Up/Down, Meta+Z, Meta+Esc, Meta+[, Meta+]) and the
-# Meta + 2-finger pinch in ~/.config/inputactions/config.yaml (the block inputactions-rooms.yaml,
-# between "raster-rooms begin" and "end", under touchpad: gestures:; the file is copied once to
-# config.yaml.bak-raster-zoom before).
+# (kglobalshortcutsrc: Meta+Alt+F, Meta+Shift+Up/Down, Meta+Z, Meta+Shift+Z, Meta+[, Meta+]) and
+# two blocks in ~/.config/inputactions/config.yaml, each between "raster-rooms begin" and "end":
+# the Meta + 2-finger pinch (inputactions-rooms.yaml, under touchpad: gestures:) and Meta held
+# (inputactions-rooms-keyboard.yaml, under keyboard: gestures:, a keyboard: section of its own if
+# there is none). The file is copied once to config.yaml.bak-raster-zoom before.
 # Before the first install it copies the [Tiling] groups of the rooms desktop (the second
 # virtual desktop, or [Script-rasterrooms] Desktop=) from kwinrc to
 #   ~/.local/share/raster/rooms-tiling-before.ini
@@ -19,13 +20,28 @@
 set here (dirname (status filename))
 set backup ~/.local/share/raster/rooms-tiling-before.ini
 set ia ~/.config/inputactions/config.yaml
-set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide
+set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide RasterRoomsMetaDown RasterRoomsMetaUp
 
-# the pinch block out of the InputActions config
+# the raster-rooms blocks out of the InputActions config
 function pinch_out
     test -e $ia; or return
     awk '/# raster-rooms begin/ { skip = 1 } !skip { print } /# raster-rooms end/ { skip = 0 }' $ia > $ia.tmp
     and mv $ia.tmp $ia
+end
+
+# a block under "<section>:" "  gestures:"; without that section, a section of its own (inside the block)
+function block_in --argument-names section file
+    if grep -q "^$section:" $ia
+        awk -v s="$section:" -v f=$file '{ print } $0 == s { in_s = 1 } in_s && /^  gestures:/ && !done { while ((getline l < f) > 0) print l; done = 1 }' $ia > $ia.tmp
+        and mv $ia.tmp $ia
+    else
+        begin
+            head -1 $file
+            echo "$section:"
+            echo "  gestures:"
+            tail -n +2 $file
+        end >> $ia
+    end
 end
 
 function kwin_reconfigure
@@ -63,6 +79,7 @@ if test "$argv[1]" = --remove
         gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel -m org.kde.KGlobalAccel.unregister kwin $s >/dev/null
     end
     pinch_out
+    inputactions config reload >/dev/null 2>&1
     if test -e $backup
         # [Tiling][desktop][screen] groups as they were before
         set group ''
@@ -100,6 +117,7 @@ gdbus call --session -d org.kde.KWin -o /Effects -m org.kde.kwin.Effects.loadEff
 if test -e $ia
     test -e $ia.bak-raster-zoom; or cp $ia $ia.bak-raster-zoom
     pinch_out
-    awk -v f=$here/inputactions-rooms.yaml '{ print } /^  gestures:/ && !done { while ((getline l < f) > 0) print l; done = 1 }' $ia > $ia.tmp
-    and mv $ia.tmp $ia
+    block_in touchpad $here/inputactions-rooms.yaml
+    block_in keyboard $here/inputactions-rooms-keyboard.yaml
+    inputactions config reload >/dev/null 2>&1
 end

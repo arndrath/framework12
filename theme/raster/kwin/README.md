@@ -112,12 +112,14 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
   | Keys | Gesture | |
   |---|---|---|
   | Meta+Shift+↑ | Meta + 2 fingers together | one level out |
-  | Meta+Shift+↓ | Meta + 2 fingers apart | one level in (to the room with the active window) |
+  | Meta+Shift+↓ | Meta + 2 fingers apart | one level in: to the room with the window under the pointer (no window there: the active one; a floating one: nothing). That window always lies in the room that opens |
   | Meta+Z | | the active window alone; again: back |
-  | Meta+Escape | | everything |
+  | Meta+Shift+Z | | everything (Meta+Escape is System Monitor's) |
   | Meta+[ / Meta+] | | back / forward (the last 50 zooms) |
 
-  The pinch comes from InputActions (`inputactions-rooms.yaml`, put into `~/.config/inputactions/config.yaml` by `rooms.fish`, under `touchpad: gestures:`; the 3-finger swipes stay as they are): one step for each quarter of pinch, as long as Meta is held. Without Meta, two fingers pinch as before (zoom in the browser)
+  While Meta is held (alone, or with Shift, and while pinching), KWin's outline (as for docking) shows the room one level in would open; it follows the pointer and each pinch step. InputActions tells the script: a keyboard trigger on Meta (and Meta+Shift) invokes the internal shortcuts `RasterRoomsMetaDown` / `RasterRoomsMetaUp`. InputActions ends that trigger at any further key, so after Meta+Shift+↓ the outline is gone until Meta (or Shift) is pressed again; a pinch does not end it
+
+  The pinch comes from InputActions (`inputactions-rooms.yaml`, put into `~/.config/inputactions/config.yaml` by `rooms.fish`, under `touchpad: gestures:`, and `inputactions-rooms-keyboard.yaml` under `keyboard: gestures:`; the 3-finger swipes stay as they are): one step for each quarter of pinch, as long as Meta is held. Without Meta, two fingers pinch as before (zoom in the browser)
 - **motion**: the effect `rasterroomsglide` lets windows glide 0.34 s (OutCubic, as `rasterslide`) to where the script puts them: docking, undocking neighbours, Escape, zoom. Before it changes the tiles, the script invokes the internal shortcut `RasterRoomsGlide` over kglobalaccel; the reply comes after the effect is armed, so the script changes the tiles in the reply (without the effect: after 150 ms). Changes that come within 0.4 s glide, those from 0.2 s before too. A window moved or resized by hand is left alone. With *Animation speed: Instant* nothing glides
 
 Not yet (stage 2): the path in the top bar; too small windows as paper, icon and title, too small rooms as a tile with their lines, double click to zoom in (the QML scene effect from stage 0); the neighbour room (no key proposed yet).

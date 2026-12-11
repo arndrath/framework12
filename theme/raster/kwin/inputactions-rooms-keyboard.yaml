@@ -1,0 +1,19 @@
+    # raster-rooms begin (fish rooms.fish; --remove takes it out again)
+    # Meta gehalten (auch mit Shift) -> Raster Rooms zeigt den Raum, der beim Hineinzoomen aufgeht
+    - type: shortcut
+      shortcut: [ leftmeta ]
+      block_events: false
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,RasterRoomsMetaDown
+        - on: end_cancel
+          plasma_shortcut: kwin,RasterRoomsMetaUp
+    - type: shortcut
+      shortcut: [ leftmeta, leftshift ]
+      block_events: false
+      actions:
+        - on: begin
+          plasma_shortcut: kwin,RasterRoomsMetaDown
+        - on: end_cancel
+          plasma_shortcut: kwin,RasterRoomsMetaUp
+    # raster-rooms end
