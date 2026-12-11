@@ -7,7 +7,8 @@
 //             (only for programs where more than one window makes sense; right click switches).
 //             Add (right click on a window, or drop a .desktop file / launcher entry), remove
 //             (drag it out of the bar, or right click), reorder (drag).
-//   Windows   all windows as layers, in stacking order, top = front. The active one rises to
+//   Windows   the windows of the current virtual desktop as layers (the programs at the top too
+//             show only these), in stacking order, top = front. The active one rises to
 //             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
 //             A window dragged onto the bar is minimised: a line shows where it will go.
 //             Groups (Groups.qml): a row with the group's name where its window in front is,
@@ -84,7 +85,14 @@ Rectangle {
     // The order is KWin's stacking order (rasterLeft.stack, from the KWin script), minimised
     // windows after the visible ones; windows it has not reported yet go to the end.
     property var wins: []
-    property var rankOf: ({})                    // window id -> place in wins
+    // What the bar shows: only the windows of the current virtual desktop (and those on all
+    // desktops), under "Windows" and under the programs. wins keeps them all (groups, order).
+    readonly property var shownWins: wins.filter(w => w.allDesktops || w.desktops.indexOf(groups.desktop) >= 0)
+    readonly property var rankOf: {                  // window id -> place in shownWins
+        const r = {}
+        shownWins.forEach((w, n) => r[w.id] = n)
+        return r
+    }
 
     function refresh() {
         const R = TaskManager.AbstractTasksModel
@@ -106,10 +114,7 @@ Rectangle {
         // but nothing of them is in front: they come after the visible ones, in stack order.
         const place = w => { const p = stack.indexOf(w.id); return (p < 0 ? 1e4 : p) + (w.minimized ? 1e5 : 0) }
         list.sort((a, b) => place(a) - place(b) || a.row - b.row)
-        const ranks = {}
-        list.forEach((w, n) => ranks[w.id] = n)
         wins = list
-        rankOf = ranks
         groups.update()
     }
 
@@ -127,7 +132,7 @@ Rectangle {
         const of = groups.groupOf
         let y = 0, visibleEnd = -1
         const add = r => { r.y = y; y += r.h; rows.push(r); return r }
-        for (const w of wins) {
+        for (const w of shownWins) {
             const gid = of[w.id]
             if (!gid) {
                 if (visibleEnd < 0 && w.minimized) visibleEnd = y
@@ -135,7 +140,7 @@ Rectangle {
                 continue
             }
             if (byGroup[gid]) continue
-            const own = wins.filter(o => of[o.id] === gid)
+            const own = shownWins.filter(o => of[o.id] === gid)
             if (visibleEnd < 0 && own.every(o => o.minimized)) visibleEnd = y
             byGroup[gid] = add({ group: gid, win: "", h: root.rowHeight, indent: 0, top: true })
             for (const o of own) byWin[o.id] = add({ group: gid, win: o.id, h: root.subHeight, indent: root.unit, top: false })
@@ -179,7 +184,7 @@ Rectangle {
     }
     Component.onCompleted: refresh()
 
-    function windowsOf(app) { return wins.filter(w => w.app === app) }
+    function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
 
     // ---- hover previews -----------------------------------------------------------------------
@@ -534,10 +539,10 @@ Rectangle {
             Item { width: 1; height: root.pad }
 
             // 2. Windows, as layers (only if there are any)
-            Label { visible: root.wins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
+            Label { visible: root.shownWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Item {
                 id: layers
-                visible: root.wins.length > 0
+                visible: root.shownWins.length > 0
                 width: parent.width
                 height: root.layout.height
 
@@ -654,7 +659,7 @@ Rectangle {
                             pinnable: true
                             pinned: layer.pinned
                             onHoveredChanged: {
-                                const w = root.wins[layer.rank]
+                                const w = root.shownWins[layer.rank]
                                 if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
                             }
                             onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
@@ -724,7 +729,7 @@ Rectangle {
                 }
             }
 
-            Item { visible: root.wins.length > 0; width: 1; height: root.pad }
+            Item { visible: root.shownWins.length > 0; width: 1; height: root.pad }
 
             // 3. Widgets (Widgets.qml), only those with something to show
             Widgets { id: widgetSection; bar: root }
