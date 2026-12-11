@@ -6,7 +6,7 @@
 # No sudo. Writes ~/.local/share/kwin/scripts/rasterrooms, ~/.local/share/kwin/effects/
 # rasterroomsglide, ~/.config/kwinrc ([Plugins] rasterroomsEnabled, rasterroomsglideEnabled,
 # KWin's own [Tiling] groups of the rooms desktop through the script), the shortcuts
-# (kglobalshortcutsrc: Meta+Alt+F, Meta+Shift+Up/Down, Meta+Z, Meta+Shift+Z, Meta+[, Meta+]) and
+# (kglobalshortcutsrc: Meta+Alt+F, Meta+Shift+Up/Down, Meta+Z, Meta+Shift+Z, Meta+Ctrl+,/., Meta+Alt+,/.) and
 # two blocks in ~/.config/inputactions/config.yaml, each between "raster-rooms begin" and "end":
 # the Meta + 2-finger pinch (inputactions-rooms.yaml, under touchpad: gestures:) and Meta held
 # (inputactions-rooms-keyboard.yaml, under keyboard: gestures:, a keyboard: section of its own if
@@ -20,7 +20,7 @@
 set here (dirname (status filename))
 set backup ~/.local/share/raster/rooms-tiling-before.ini
 set ia ~/.config/inputactions/config.yaml
-set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide RasterRoomsMetaDown RasterRoomsMetaUp
+set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide RasterRoomsMetaDown RasterRoomsMetaUp RasterRoomsPrevious RasterRoomsNext
 
 # the raster-rooms blocks out of the InputActions config
 function pinch_out

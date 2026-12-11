@@ -146,9 +146,11 @@ function giveAway(p, i) {
 // No gaps in rooms: from two docked windows on, they fill the whole free paper. Only a single
 // docked window leaves the rest free. Two windows that just came together (joined) share it half
 // and half.
+function shownIn(n) { return windowsIn(n).filter(w => { const f = find(w); return f && !f.node.hidden; }); }
 function fill(joined) {
     model = tidy(model);
-    const n = windowsIn(model).length;
+    const n = shownIn(model).length;
+    if (n === 0 && windowsIn(model).length) return;      // all minimised: as it is
     if (n === 0) { model = free(); return; }
     if (n === 1) return;
     (function out(node) {
@@ -157,7 +159,13 @@ function fill(joined) {
         node.kids.forEach(out);
     })(model);
     model = tidy(model);
-    if (joined && n === 2 && model.kind === "split" && model.kids.length === 2) model.sizes = [0.5, 0.5];
+    if (joined && n === 2 && model.kind === "split") {             // the two shown ones: equal
+        const vis = model.kids.map((k, i) => i).filter(i => visible(model.kids[i]));
+        if (vis.length === 2) {
+            const half = (model.sizes[vis[0]] + model.sizes[vis[1]]) / 2;
+            vis.forEach(i => model.sizes[i] = half);
+        }
+    }
 }
 
 // A window leaves its room: the neighbours grow into its place.
@@ -172,7 +180,7 @@ function removeWindow(w) {
 
 // Next to everything on one side of the free paper. A node: a window's leaf or a new room.
 function dockEdgeNode(leaf, side, share) {
-    const axis = axisOf(side), first = firstOf(side), was = windowsIn(model).length;
+    const axis = axisOf(side), first = firstOf(side), was = shownIn(model).length;
     if (model.kind === "split" && model.dir === axis) {
         model.sizes = model.sizes.map(s => s * (1 - share));
         if (first) { model.kids.unshift(leaf); model.sizes.unshift(share); }
@@ -188,7 +196,7 @@ function dockEdge(w, side, share) { dockEdgeNode(win(w), side, share); }
 function dockBeside(w, target, side) {
     const f = find(target);
     if (!f) return;
-    const axis = axisOf(side), first = firstOf(side), leaf = win(w), was = windowsIn(model).length;
+    const axis = axisOf(side), first = firstOf(side), leaf = win(w), was = shownIn(model).length;
     const p = f.parent;
     if (p && p.dir === axis) {
         const half = p.sizes[f.index] / 2;
@@ -214,7 +222,7 @@ function neighbourAt(target, side) {
 function dockBetween(w, target, side) {
     const nb = neighbourAt(target, side);
     if (!nb) { dockBeside(w, target, side); return; }
-    const p = nb.parent, share = (p.sizes[nb.lo] + p.sizes[nb.hi]) / 3, was = windowsIn(model).length;
+    const p = nb.parent, share = (p.sizes[nb.lo] + p.sizes[nb.hi]) / 3, was = shownIn(model).length;
     p.sizes[nb.lo] *= 2 / 3;
     p.sizes[nb.hi] *= 2 / 3;
     p.kids.splice(nb.hi, 0, win(w));
@@ -366,11 +374,12 @@ function readTiles(t) {
 // being tidied up. A window of a room outside the zoom that becomes active (a click in the bar,
 // Alt+Tab) zooms out until it is in it. Dragging a window shows everything again.
 //
-// Keys: Meta+Shift+Up one level out, Meta+Shift+Down one level in (to the room with the active
-// window), Meta+Z the active window alone (again: back), Meta+Escape everything, Meta+[ back,
-// Meta+] forward. Meta + pinch with two fingers (InputActions) gives the level steps.
+// Keys: Meta+Shift+Up one level out, Meta+Shift+Down one level in (to the room with the window
+// under the pointer), Meta+Z the active window alone (again: back), Meta+Shift+Z everything,
+// Meta+Ctrl+, back, Meta+Ctrl+. forward, Meta+Alt+, / Meta+Alt+. the room before / after. Meta + pinch with two fingers (InputActions) gives the level steps.
 
 let zoom = null;               // windows the zoom shows, or null: everything
+let drag = null;               // a window being dragged: {w, from, undo, target} (see below)
 const back = [], ahead = [];   // the history: zooms (arrays of windows, or null)
 
 function contains(n, w) { return windowsIn(n).indexOf(w) >= 0; }
@@ -471,6 +480,16 @@ function zoomAlone() {
     if (sameZoom(zoom, [a])) { zoomBack(); return; }
     zoomTo([a]);
 }
+// The room (or window) next to the zoom on the same level: step -1 the one before, +1 the one after.
+function zoomNeighbour(step) {
+    const n = zoomNode();
+    if (!n) return;
+    const p = parentOf(n);
+    if (!p) return;
+    const kids = p.kids.filter(k => k === n || (visible(k) && windowsIn(k).length));
+    const k = kids[kids.indexOf(n) + step];
+    if (k) zoomTo(windowsIn(k));
+}
 function zoomBack() {
     if (!back.length) return;
     ahead.push(zoom);
@@ -503,8 +522,10 @@ registerShortcut("RasterRoomsOut", "Raster Rooms: Zoom One Level Out", "Meta+Shi
 registerShortcut("RasterRoomsIn", "Raster Rooms: Zoom One Level In", "Meta+Shift+Down", () => { if (roomsShown()) zoomIn(); });
 registerShortcut("RasterRoomsAlone", "Raster Rooms: Window Alone", "Meta+Z", () => { if (roomsShown()) zoomAlone(); });
 registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Shift+Z", () => { if (roomsShown()) zoomTo(null); });
-registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+[", () => { if (roomsShown()) zoomBack(); });
-registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+]", () => { if (roomsShown()) zoomAhead(); });
+registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+Ctrl+,", () => { if (roomsShown()) zoomBack(); });
+registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+Ctrl+.", () => { if (roomsShown()) zoomAhead(); });
+registerShortcut("RasterRoomsPrevious", "Raster Rooms: Previous Room", "Meta+Alt+,", () => { if (roomsShown()) zoomNeighbour(-1); });
+registerShortcut("RasterRoomsNext", "Raster Rooms: Next Room", "Meta+Alt+.", () => { if (roomsShown()) zoomNeighbour(1); });
 
 // While Meta is held, KWin's outline (the same as for docking) shows the room that one level in
 // would open. InputActions tells the script: a keyboard trigger on Meta alone (and Meta+Shift)
@@ -538,7 +559,6 @@ workspace.cursorPosChanged.connect(() => { if (metaHeld) metaOutline(); });
 
 // ---- dragging: where it would dock -----------------------------------------------------------
 
-let drag = null;          // {w, from, undo, target}
 const outlineTimer = new QTimer();
 outlineTimer.singleShot = true;
 outlineTimer.interval = 0;
@@ -750,7 +770,8 @@ function hook(w) {
         if (!f || f.node.hidden === w.minimized) return;
         readBack(model);
         f.node.hidden = w.minimized;                      // its place goes to the neighbours and back
-        build();
+        fill();                                           // back next to a single one: no gap
+        glide(build);
     });
     w.desktopsChanged.connect(() => {
         if (find(w) && !onRoomsDesktop(w)) { readBack(model); removeWindow(w); floatGeo.delete(w); build(); }
