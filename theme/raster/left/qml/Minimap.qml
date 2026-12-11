@@ -1,10 +1,14 @@
 // Raster Left: the minimap of the rooms (KWin script "rasterrooms", the fractal window manager).
 //
 // A miniature to scale of how the free paper of the current virtual desktop is divided: each
-// docked window is a field with its title, the rest is free paper. Only on the rooms desktop,
+// docked window is a field with its program's icon and its title, the rest is free paper. Only on the rooms desktop,
 // only when something is docked. The room that is zoomed into is marked with a solid line
 // around it (the width of the active line); the active window's title is bright.
+//   hover a field            the window's live preview right of the bar
 //   click on a field         one level in toward that window (like Meta+Shift+Down over it)
+//   double click             that window alone (like Meta+Z)
+//   middle click             close the window
+//   hover a program at the top: its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto another field: docks it there, on the side nearest to where it is
 //                            released (a light half shows which side)
@@ -12,6 +16,7 @@
 // The script sends the layout (rasterLeft.rooms) after every change; requests go back through
 // rasterLeft.roomsRequest.
 import QtQuick
+import org.kde.kirigami as Kirigami
 
 Item {
     id: map
@@ -46,32 +51,58 @@ Item {
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 opacity: held ? 0.4 : 1
-                // the field: black, divided from its neighbours by a fine line
+                // the field: black, divided from its neighbours by a fine line; the fields of the
+                // program under the pointer at the top: the line bright
+                readonly property bool lit: area.containsMouse || (field.win !== null && field.win.app !== "" && field.win.app === bar.hoveredApp)
                 Rectangle {
                     anchors.fill: parent
                     color: "#000000"
-                    border.width: 1 / bar.dpr
-                    border.color: bar.quieter
+                    border.width: (field.lit ? 2 : 1) / bar.dpr
+                    border.color: field.lit ? bar.ink : bar.quieter
+                }
+                // the program's icon (YAMIS, monochrome like the programs at the top) and the title
+                Kirigami.Icon {
+                    id: fieldIcon
+                    x: 4; y: 4
+                    width: visible ? bar.iconSize : 0; height: bar.iconSize
+                    visible: field.win !== null && field.width >= bar.iconSize + 8 && field.height >= bar.iconSize + 8
+                    source: field.win ? field.win.icon : ""
+                    isMask: true
+                    color: title.color
                 }
                 Text {
-                    anchors { fill: parent; margins: 4 }
+                    id: title
+                    anchors { left: parent.left; right: parent.right; top: fieldIcon.visible ? fieldIcon.bottom : parent.top
+                              bottom: parent.bottom; margins: 4 }
                     text: field.win ? bar.shortTitle(field.win.title, field.win.appName) : ""
-                    color: area.containsMouse || (field.win && field.win.active) ? bar.ink : bar.quiet
+                    color: field.lit || (field.win && field.win.active) ? bar.ink : bar.quiet
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     wrapMode: Text.Wrap
                     elide: Text.ElideRight
-                    maximumLineCount: Math.max(1, Math.floor((field.height - 8) / (bar.labelSize + 3)))
+                    maximumLineCount: Math.max(1, Math.floor(height / (bar.labelSize + 3)))
                     verticalAlignment: Text.AlignTop
                 }
                 MouseArea {
                     id: area
                     anchors.fill: parent
                     hoverEnabled: true
-                    onPressed: e => drag.press(field.modelData.id, area, e)
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    // hover: the window's live preview right of the bar
+                    onContainsMouseChanged: {
+                        if (containsMouse && field.win && !drag.moved) bar.hovering(field, [field.win])
+                        else if (!containsMouse) bar.leaving(field)
+                    }
+                    onPressed: e => { if (e.button === Qt.LeftButton) drag.press(field.modelData.id, area, e) }
                     onPositionChanged: e => { if (pressed) drag.move(area, e) }
-                    onReleased: drag.release()
+                    onReleased: e => { if (e.button === Qt.LeftButton) drag.release() }
                     onCanceled: drag.cancel()
+                    onClicked: e => { if (e.button === Qt.MiddleButton && field.win) bar.closeWindow(field.win) }
+                    onDoubleClicked: e => {
+                        if (e.button !== Qt.LeftButton) return
+                        clickLater.stop()
+                        rasterLeft.roomsRequest({ op: "alone", win: field.modelData.id })
+                    }
                 }
             }
         }
@@ -151,13 +182,21 @@ Item {
         }
         function release() {
             if (id !== "") {
-                if (!moved) rasterLeft.roomsRequest({ op: "in", win: id })
+                if (!moved) { clickLater.win = id; clickLater.restart() }
                 else if (outside) rasterLeft.roomsRequest({ op: "undock", win: id })
                 else if (target) rasterLeft.roomsRequest({ op: "dock", win: id, target: target.id, side: target.side })
             }
             cancel()
         }
         function cancel() { id = ""; moved = false; outside = false; target = null }
+    }
+
+    // A click zooms in once the time for a double click is over; a double click: the window alone.
+    Timer {
+        id: clickLater
+        property string win: ""
+        interval: Qt.styleHints.mouseDoubleClickInterval
+        onTriggered: rasterLeft.roomsRequest({ op: "in", win: win })
     }
 
     readonly property bool dragging: drag.moved
