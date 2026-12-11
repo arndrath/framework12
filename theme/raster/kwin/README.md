@@ -107,9 +107,24 @@ The effect lets the left ruler alone (`raster-left`'s narrow surface) slide in f
 - **Meta+Alt+F** *Raster Rooms: Float All / Dock Again*: every window back where it was before it docked, and back into the rooms again (for the session; the script starts docked)
 - the script keeps its own model and builds KWin's tiles from it after each change (a tile can only be split while it has no children: windows out of all tiles first, then the tiles go, then split again). On load it reads the model from KWin's tiles, so a reload keeps the rooms; a tree without windows is cleared. Debug log: `[Script-rasterrooms] Debug=true`
 
+- **zoom** (stage 2): a room or a window fills the free paper; its windows come to the front, the other docked windows stay out of the tiles, behind it. The zoom is kept as the windows it shows (the smallest room that holds them), so it survives rooms being tidied up; a window of it that closes or undocks leaves the rest zoomed. A docked window outside the zoom that becomes active (bar, Alt+Tab) zooms out until it is in it. Dragging a window shows everything again first
+
+  | Keys | Gesture | |
+  |---|---|---|
+  | Meta+Shift+↑ | Meta + 2 fingers together | one level out |
+  | Meta+Shift+↓ | Meta + 2 fingers apart | one level in (to the room with the active window) |
+  | Meta+Z | | the active window alone; again: back |
+  | Meta+Escape | | everything |
+  | Meta+[ / Meta+] | | back / forward (the last 50 zooms) |
+
+  The pinch comes from InputActions (`inputactions-rooms.yaml`, put into `~/.config/inputactions/config.yaml` by `rooms.fish`, under `touchpad: gestures:`; the 3-finger swipes stay as they are): one step for each quarter of pinch, as long as Meta is held. Without Meta, two fingers pinch as before (zoom in the browser)
+- **motion**: the effect `rasterroomsglide` lets windows glide 0.34 s (OutCubic, as `rasterslide`) to where the script puts them: docking, undocking neighbours, Escape, zoom. Before it changes the tiles, the script invokes the internal shortcut `RasterRoomsGlide` over kglobalaccel; the reply comes after the effect is armed, so the script changes the tiles in the reply (without the effect: after 150 ms). Changes that come within 0.4 s glide, those from 0.2 s before too. A window moved or resized by hand is left alone. With *Animation speed: Instant* nothing glides
+
+Not yet (stage 2): the path in the top bar; too small windows as paper, icon and title, too small rooms as a tile with their lines, double click to zoom in (the QML scene effect from stage 0); the neighbour room (no key proposed yet).
+
 Model tests without KWin: `node tools/rooms-test.js`.
 
-Install: `fish rooms.fish` (copies the `[Tiling]` groups of that desktop to `~/.local/share/raster/rooms-tiling-before.ini` once, before the first install). Remove: `fish rooms.fish --remove` (script off and gone, that copy written back to `kwinrc`; KWin reads it at the next login).
+Install: `fish rooms.fish` (script and effect; copies the `[Tiling]` groups of that desktop to `~/.local/share/raster/rooms-tiling-before.ini` and `config.yaml` of InputActions to `config.yaml.bak-raster-zoom` once, before the first install). Remove: `fish rooms.fish --remove` (script and effect off and gone, their shortcuts unregistered, the pinch block out of the InputActions config, the tile copy written back to `kwinrc`; KWin reads it at the next login).
 
 Tested on desktop 2 with test windows, keyboard moves (KWin 6.8.4): left edge docks with free paper right of it; right edge docks with free paper in between; beside a docked window from the free paper; resize moves the edge; minimise and back to the same place; Escape back into the room; dragged into the middle of a window: free again at its own size; reload keeps the rooms.
 

@@ -24,19 +24,21 @@ function W(name, x, y, w, h, minW, minH) {
 }
 const ctx = {
     console, Math, JSON, Object, Map, Set, String, isFinite, NaN,
-    readConfig: (k, d) => d, registerShortcut() {},
+    readConfig: (k, d) => d, registerShortcut() {}, callDBus(...a) { a[a.length - 1](); },
     QTimer: class { constructor() { this.timeout = signal(); } start() {} },
     KWin: { MaximizeArea: 2 }, options: {},
     workspace: { screens: [{ name: "eDP-1" }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
-                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(),
+                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(),
+                 activeWindow: null, raiseWindow() {},
                  showOutline() {}, hideOutline() {} },
 };
 vm.createContext(ctx);
 const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
-                 removeWindow, targetAt, rectOf, clone, describe, find };`, ctx);
+                 removeWindow, targetAt, rectOf, clone, describe, find,
+                 zoomIn, zoomOut, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
 
@@ -127,6 +129,34 @@ t = T.targetAt({ x: 1240, y: 500 }, Small);
 check("a small one fits: target", t && t.kind, "edge");
 T.dockEdge(Small, "right", 0.24);
 check("Settings keeps its minimum width", r(S1), "0,36,930,924");
+
+// 8. zoom: levels in and out, a window alone, the history, rooms tidied away under it
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500); C = W("C", 0, 0, 400, 500);
+T.dockEdge(A, "left", 0.3); T.dockEdge(B, "right", 0.3); T.dockBeside(C, B, "bottom");
+const z = () => { const n = T.zoomNode(); return n ? T.describe(n) : "all"; };
+ctx.workspace.activeWindow = C;
+T.zoomIn();
+check("one level in: the room with the active window", z(), "v[B 0.50, C 0.50]");
+T.zoomIn();
+check("in again: the active window", z(), "C");
+T.zoomIn();
+check("a window is the deepest level", z(), "C");
+T.zoomOut();
+check("one level out", z(), "v[B 0.50, C 0.50]");
+T.zoomOut();
+check("out to everything", z(), "all");
+T.zoomAlone();
+check("Meta+Z: C alone", z(), "C");
+T.zoomAlone();
+check("Meta+Z again: back", z(), "all");
+T.zoomBack();
+check("back again: the room before", z(), "v[B 0.50, C 0.50]");
+T.zoomAhead();
+check("forward: everything", z(), "all");
+T.zoomTo([B, C]);
+T.removeWindow(B);
+check("B closed in the zoomed room: C is what is left", z(), "C");
 
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);
