@@ -3,7 +3,8 @@
 #   fish rooms.fish            install / update, switch on, (re)load
 #   fish rooms.fish --remove   switch off, uninstall, put back the tile layout of the rooms desktop
 # No sudo. Writes ~/.local/share/kwin/scripts/rasterrooms and ~/.config/kwinrc ([Plugins]
-# rasterroomsEnabled, KWin's own [Tiling] groups of the rooms desktop through the script).
+# rasterroomsEnabled, KWin's own [Tiling] groups of the rooms desktop through the script) and the
+# shortcut Meta+Alt+F (kglobalshortcutsrc).
 # Before the first install it copies the [Tiling] groups of the rooms desktop (the second
 # virtual desktop, or [Script-rasterrooms] Desktop=) from kwinrc to
 #   ~/.local/share/raster/rooms-tiling-before.ini
@@ -40,6 +41,8 @@ if test "$argv[1]" = --remove
     kwin_reconfigure
     unload
     kpackagetool6 --type=KWin/Script -r rasterrooms >/dev/null
+    # its shortcut (Meta+Alt+F) out of kglobalshortcutsrc
+    gdbus call --session -d org.kde.kglobalaccel -o /kglobalaccel -m org.kde.KGlobalAccel.unregister kwin RasterRoomsFloat >/dev/null
     if test -e $backup
         # [Tiling][desktop][screen] groups as they were before
         set group ''
