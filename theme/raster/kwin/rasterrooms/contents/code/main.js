@@ -428,7 +428,7 @@ function zoomTo(ws, record) {
     readBack(model);
     zoom = ws;
     log("zoom " + (zoomNode() ? describe(zoomNode()) : "all"));
-    glide(build);
+    glide(() => { build(); metaOutline(); });
 }
 function zoomNodeOf(ws) { const saved = zoom; zoom = ws; const n = zoomNode(); zoom = saved; return n; }
 
@@ -442,12 +442,27 @@ function zoomOut() {
     const p = parentOf(n);
     zoomTo(p && p !== model ? windowsIn(p) : null);
 }
-function zoomIn() {
-    const n = zoomNode() || model;
-    if (n.kind !== "split") return;
+// The window zoomed into: the one under the pointer, if it is shown in the zoom; otherwise the
+// active window, if it is. A floating window under the pointer, or none in the zoom: nothing.
+function zoomWindow() {
+    const n = zoomNode() || model, p = workspace.cursorPos;
+    const top = workspace.stackingOrder.slice().reverse().find(o => !o.minimized && !o.deleted && o.normalWindow
+        && (o.onAllDesktops || o.desktops.indexOf(workspace.currentDesktop) >= 0)
+        && p.x >= o.frameGeometry.x && p.x < o.frameGeometry.x + o.frameGeometry.width
+        && p.y >= o.frameGeometry.y && p.y < o.frameGeometry.y + o.frameGeometry.height);
+    if (top) return contains(n, top) && !find(top).node.hidden ? top : null;
     const a = current();
-    const vis = n.kids.filter(k => visible(k) && windowsIn(k).length);
-    const k = vis.find(k => a && contains(k, a)) || vis[0];
+    return a && contains(n, a) ? a : null;
+}
+// The room one level in that holds that window: it always lies in the room that opens.
+function zoomInTarget() {
+    const n = zoomNode() || model;
+    if (n.kind !== "split") return null;
+    const w = zoomWindow();
+    return w ? n.kids.find(k => visible(k) && contains(k, w)) || null : null;
+}
+function zoomIn() {
+    const k = zoomInTarget();
     if (k) zoomTo(windowsIn(k));
 }
 function zoomAlone() {
@@ -487,9 +502,39 @@ workspace.windowActivated.connect(w => {
 registerShortcut("RasterRoomsOut", "Raster Rooms: Zoom One Level Out", "Meta+Shift+Up", () => { if (roomsShown()) zoomOut(); });
 registerShortcut("RasterRoomsIn", "Raster Rooms: Zoom One Level In", "Meta+Shift+Down", () => { if (roomsShown()) zoomIn(); });
 registerShortcut("RasterRoomsAlone", "Raster Rooms: Window Alone", "Meta+Z", () => { if (roomsShown()) zoomAlone(); });
-registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Esc", () => { if (roomsShown()) zoomTo(null); });
+registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Shift+Z", () => { if (roomsShown()) zoomTo(null); });
 registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+[", () => { if (roomsShown()) zoomBack(); });
 registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+]", () => { if (roomsShown()) zoomAhead(); });
+
+// While Meta is held, KWin's outline (the same as for docking) shows the room that one level in
+// would open. InputActions tells the script: a keyboard trigger on Meta alone (and Meta+Shift)
+// invokes the internal shortcuts RasterRoomsMetaDown at its begin and RasterRoomsMetaUp at its
+// end. InputActions ends that trigger at any further key (Meta+Shift+Down ends it too); a pinch
+// does not, it runs on the touchpad. The outline follows the pointer and each step.
+let metaHeld = false;
+const metaSafety = new QTimer();         // should the end never come
+metaSafety.singleShot = true;
+metaSafety.interval = 30000;
+metaSafety.timeout.connect(() => { metaHeld = false; metaOutline(); });
+let metaShown = false;
+function metaOutline() {
+    if (drag) return;
+    const k = metaHeld && roomsShown() ? zoomInTarget() : null;
+    const t = k ? tileOf.get(k) : null;
+    if (t) { workspace.showOutline(rect(t.absoluteGeometry)); metaShown = true; }
+    else if (metaShown) { workspace.hideOutline(); metaShown = false; }
+}
+registerShortcut("RasterRoomsMetaDown", "Raster Rooms (internal): Meta pressed", "", () => {
+    metaHeld = true;
+    metaSafety.start();
+    metaOutline();
+});
+registerShortcut("RasterRoomsMetaUp", "Raster Rooms (internal): Meta released", "", () => {
+    metaHeld = false;
+    metaSafety.stop();
+    metaOutline();
+});
+workspace.cursorPosChanged.connect(() => { if (metaHeld) metaOutline(); });
 
 // ---- dragging: where it would dock -----------------------------------------------------------
 
