@@ -295,7 +295,8 @@ T.request(JSON.stringify({ op: "group", wins: ["A", "C"], target: "B", side: "bo
 check("group A, C under B: a room together", T.describe(T.model).replace(/ \d\.\d\d/g, ""), "v[B, h[A, C]]");
 const M = W("M", 0, 36, 1248, 924); M.maximizeMode = 3;
 T.report(true);
-check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].floating), JSON.stringify([{ id: "M", maximized: true, front: true, x: 0, y: 0, width: 1, height: 1 }]));
+check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].floating), JSON.stringify([{ id: "M", maximized: true, front: true, x: 0, y: 0, width: 1, height: 1, covers: [] }]));
+check("the maximised window lies on every field: their outlines know it", sent[sent.length - 1].fields.every(f => f.covers.length === 1 && f.covers[0].width === 1), true);
 T.request(JSON.stringify({ op: "restore", win: "M" }));
 check("restore: not maximised any more", M.maximizeMode + " " + sent[sent.length - 1].floating[0].maximized, "0 false");
 stack.splice(stack.indexOf(M), 1);

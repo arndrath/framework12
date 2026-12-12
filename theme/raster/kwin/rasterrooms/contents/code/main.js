@@ -892,6 +892,21 @@ function report(force) {
         .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3, front: inFront(w) },
                                 part({ x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y,
                                        width: w.frameGeometry.width, height: w.frameGeometry.height })));
+    // what lies on each window (fields and floating ones): the windows above it in KWin's
+    // stacking order that overlap it, so the minimap can dash its outline there
+    const rectOfWin = new Map();
+    for (const [k, r] of m) if (k.kind === "win" && !k.hidden) rectOfWin.set(k.w, r);
+    for (const o of floating) {
+        const w = byId(o.id);
+        if (w) rectOfWin.set(w, { x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y, width: w.frameGeometry.width, height: w.frameGeometry.height });
+    }
+    const order = workspace.stackingOrder.filter(w => rectOfWin.has(w));
+    const coversOf = w => {
+        const r = rectOfWin.get(w);
+        return order.slice(order.indexOf(w) + 1).map(o => rectOfWin.get(o)).filter(c =>
+            c.x < r.x + r.width && r.x < c.x + c.width && c.y < r.y + r.height && r.y < c.y + c.height).map(part);
+    };
+    for (const o of floating) { const w = byId(o.id); o.covers = w ? coversOf(w) : []; }
     const z = zoomNode();
     let zoomRect = null;
     // clone() makes new nodes: walk both trees side by side
@@ -900,7 +915,7 @@ function report(force) {
     const dividers = [];
     (function walk(orig, copy, path) {
         if (orig === z) zoomRect = part(m.get(copy));
-        if (orig.kind === "win" && !orig.hidden && m.has(copy)) fields.push(Object.assign({ id: idOf(orig.w) }, part(m.get(copy))));
+        if (orig.kind === "win" && !orig.hidden && m.has(copy)) fields.push(Object.assign({ id: idOf(orig.w) }, part(m.get(copy)), { covers: coversOf(orig.w) }));
         if (orig.kind !== "split") return;
         const vis = orig.kids.map((k, i) => i).filter(i => m.has(copy.kids[i]));
         for (let j = 0; j + 1 < vis.length; ++j) {
