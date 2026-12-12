@@ -276,22 +276,23 @@ Item {
         }
 
         // Free-floating windows, by one rule for front and back (KWin's stacking order):
-        //   in front of the docked windows it overlaps: filled, the frontmost a lighter grey,
-        //     the ones behind it darker; it can be clicked and dragged
-        //   behind a docked window: only a dotted outline (there, but not seen; as a
-        //     minimised row in the list), it takes no clicks, the fields under it stay usable
+        //   in front of the docked windows it overlaps: a solid outline, its icon and title on a
+        //     small black label at its top left (as a design tool names a frame), no fill; it
+        //     can be clicked and dragged
+        //   behind a docked window: a dashed outline only (the same dashes as its row in the
+        //     list), it takes no clicks, the fields under it stay usable
         // Colour only under the pointer: the outline in the window's colour.
+        // (counted, like the fields: a report must not remake the one being dragged)
         Repeater {
-            model: map.rooms.floating || []
+            model: (map.rooms.floating || []).length
             delegate: Item {
                 id: layer
-                required property var modelData
                 required property int index
+                readonly property var modelData: (map.rooms.floating || [])[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0, front: false })
                 readonly property var win: map.winOf(modelData.id)
                 readonly property bool front: modelData.front !== false
                 // 0: the frontmost of those in front
                 readonly property int depth: (map.rooms.floating || []).slice(index + 1).filter(o => o.front !== false).length
-                readonly property var tones: ["#3a3a3a", "#2a2a2a", "#202020", "#181818"]
                 readonly property bool lit: layerArea.containsMouse || bar.hoveredWin === modelData.id
                 readonly property color colour: { const c = bar.colourOf(modelData.id); return c === "transparent" ? bar.ink : c }
                 readonly property bool held: fieldDrag.moved && fieldDrag.id === modelData.id
@@ -302,18 +303,26 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     visible: layer.front
-                    color: layer.tones[Math.min(layer.depth, layer.tones.length - 1)]
+                    color: "transparent"
                     border.width: (layer.lit ? 2 : 1) / bar.dpr
-                    border.color: layer.lit ? layer.colour : bar.quieter
+                    border.color: layer.lit ? layer.colour : layer.depth === 0 ? bar.quiet : bar.quieter
+                }
+                // the label: black under icon and title, as wide as they need
+                Rectangle {
+                    visible: layer.front && layer.win !== null
+                    x: 1 / bar.dpr; y: 1 / bar.dpr
+                    width: Math.min(layer.width - 2 / bar.dpr, layerTitle.x + layerTitle.implicitWidth + 4)
+                    height: bar.iconSize + 8
+                    color: "#000000"
                 }
                 Shape {
                     anchors.fill: parent
                     visible: !layer.front
                     ShapePath {
-                        strokeColor: layer.lit ? layer.colour : bar.quiet
+                        strokeColor: layer.lit ? layer.colour : bar.quieter
                         strokeWidth: (layer.lit ? 2 : 1) / bar.dpr
                         strokeStyle: ShapePath.DashLine
-                        dashPattern: [2, 3]
+                        dashPattern: [3, 3]
                         fillColor: "transparent"
                         startX: 0; startY: 0
                         PathLine { x: layer.width; y: 0 }
@@ -326,7 +335,7 @@ Item {
                     id: layerIcon
                     x: 4; y: 4
                     width: bar.iconSize; height: bar.iconSize
-                    visible: layer.front && layer.win !== null && layer.height >= bar.iconSize + 8
+                    visible: layer.front && layer.win !== null && layer.width >= bar.iconSize + 8
                     source: layer.win ? layer.win.icon : ""
                     isMask: true
                     color: layerTitle.color
@@ -334,8 +343,10 @@ Item {
                 Text {
                     id: layerTitle
                     visible: layer.front
-                    anchors { left: parent.left; right: parent.right; top: layerIcon.visible ? layerIcon.bottom : parent.top
-                              margins: 4 }
+                    x: layerIcon.visible ? layerIcon.x + layerIcon.width + 4 : 4
+                    width: Math.max(0, Math.min(implicitWidth, layer.width - x - 4))
+                    height: bar.iconSize + 8
+                    verticalAlignment: Text.AlignVCenter
                     text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
                     color: layer.lit || (layer.win && layer.win.active) ? bar.ink : bar.quiet
                     font.family: bar.labelFont
