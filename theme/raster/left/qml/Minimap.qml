@@ -21,9 +21,10 @@
 //   free-floating windows lie over the fields where they are, as layers: back to front, the
 //                            front one a lighter grey, the ones behind darker. A click brings
 //                            one to the front (a maximised one: restores it)
-//   window colours (design system): a 3 px stripe at the left of each field and layer, the
-//                            same as before the window's row in the list; hovering a row lights
-//                            its field or layer here, and the other way round
+//   window colours (design system): only under the pointer, as a design tool outlines what
+//                            is there: the field or layer gets a frame in its window's colour
+//                            (also when its row in the list is hovered, and the row lights up
+//                            when its field or layer is)
 //   hover a program at the top: its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto the middle of another: the two change places; onto its edge: docks it
@@ -96,6 +97,7 @@ Item {
                 readonly property var f: map.fields[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
                 readonly property var win: map.winOf(f.id)
                 readonly property bool marked: map.isMarked(f.id)
+                readonly property color colour: { const c = bar.colourOf(f.id); return c === "transparent" ? bar.ink : c }
                 readonly property bool held: fieldDrag.moved && (fieldDrag.id === f.id || (fieldDrag.group && marked))
                 readonly property bool hovered: area.containsMouse || closeArea.containsMouse || minArea.containsMouse
                 onHoveredChanged: {
@@ -113,13 +115,10 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     color: "#000000"
+                    // lit (hovered here or its row below, or its program at the top): a frame in
+                    // the window's colour, as a design tool outlines what is under the pointer
                     border.width: (field.lit ? 2 : 1) / bar.dpr
-                    border.color: field.lit ? bar.ink : bar.quieter
-                }
-                // the window's colour: a stripe at the left edge
-                Rectangle {
-                    x: 0; width: bar.stripe; height: parent.height
-                    color: bar.colourOf(field.f.id)
+                    border.color: field.lit ? field.colour : bar.quieter
                 }
                 // a selection shown and this one not in it: dim
                 Rectangle {
@@ -140,7 +139,7 @@ Item {
                 // and, on the right, the place of the close symbol; the title under it
                 Kirigami.Icon {
                     id: fieldIcon
-                    x: 4 + bar.stripe; y: 4
+                    x: 4; y: 4
                     width: bar.iconSize; height: bar.iconSize
                     visible: field.roomy && field.win !== null
                     source: field.win ? field.win.icon : ""
@@ -276,7 +275,7 @@ Item {
 
         // Free-floating windows: over the fields where they are, back to front. The front one
         // a lighter grey, those behind it darker (depth without colour); the colour only as
-        // the stripe. A click brings one to the front; a maximised one is restored.
+        // the frame under the pointer. A click brings one to the front; a maximised one is restored.
         Repeater {
             model: map.rooms.floating || []
             delegate: Rectangle {
@@ -292,14 +291,10 @@ Item {
                 z: 2
                 color: tones[Math.min(depth, tones.length - 1)]
                 border.width: (lit ? 2 : 1) / bar.dpr
-                border.color: lit ? bar.ink : bar.quieter
-                Rectangle {
-                    x: 0; width: bar.stripe; height: parent.height
-                    color: bar.colourOf(layer.modelData.id)
-                }
+                border.color: lit ? (bar.colourOf(modelData.id) === "transparent" ? bar.ink : bar.colourOf(modelData.id)) : bar.quieter
                 Kirigami.Icon {
                     id: layerIcon
-                    x: 4 + bar.stripe; y: 4
+                    x: 4; y: 4
                     width: bar.iconSize; height: bar.iconSize
                     visible: layer.win !== null && layer.height >= bar.iconSize + 8
                     source: layer.win ? layer.win.icon : ""
@@ -309,7 +304,7 @@ Item {
                 Text {
                     id: layerTitle
                     anchors { left: parent.left; right: parent.right; top: layerIcon.visible ? layerIcon.bottom : parent.top
-                              margins: 4; leftMargin: 4 + bar.stripe }
+                              margins: 4 }
                     text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
                     color: layer.lit || layer.depth === 0 ? bar.ink : bar.quiet
                     font.family: bar.labelFont
