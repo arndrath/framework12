@@ -95,7 +95,8 @@ Rectangle {
     readonly property var docked: roomsHere ? (rasterLeft.rooms.fields || []).map(f => f.id) : []
     // free-floating windows behind a docked one (the minimap draws them dashed): dashed here too
     readonly property var behind: roomsHere ? (rasterLeft.rooms.floating || []).filter(o => o.front === false).map(o => o.id) : []
-    readonly property var layerWins: roomsHere ? shownWins.filter(w => docked.indexOf(w.id) < 0) : shownWins
+    // "Windows" lists all windows of the desktop, docked ones too (the minimap shows where)
+    readonly property var layerWins: shownWins
     readonly property var rankOf: {                  // window id -> place in layerWins
         const r = {}
         layerWins.forEach((w, n) => r[w.id] = n)
@@ -698,7 +699,7 @@ Rectangle {
                     property real fromY: 0
                     property real p: 1
                     // under the pointer its row shows the window's colour instead
-                    visible: target !== null && !(target.lit === true && catchUp.running === false)
+                    visible: target !== null && target.visible && !(target.lit === true && catchUp.running === false)
                     y: (target ? fromY + (target.y - fromY) * p : 0) + 2
                     NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
