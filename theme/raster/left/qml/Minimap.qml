@@ -19,7 +19,7 @@
 //                            of another field; they stay a room. A plain click elsewhere, or on
 //                            free paper, unselects them all.
 //   free-floating windows lie over the fields where they are, as layers: back to front, the
-//                            front one paper-light, the ones behind darker grey. A click brings
+//                            front one a lighter grey, the ones behind darker. A click brings
 //                            one to the front (a maximised one: restores it)
 //   window colours (design system): a 3 px stripe at the left of each field and layer, the
 //                            same as before the window's row in the list; hovering a row lights
@@ -51,7 +51,7 @@ Item {
 
     visible: shown
     width: parent ? parent.width : 0
-    height: shown ? paper.height + (map.marked.length > 0 || drag.outside ? bar.rowHeight : 0) : 0
+    height: shown ? paper.height + (map.marked.length > 0 || fieldDrag.outside ? bar.rowHeight : 0) : 0
 
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
     // the divider at a point of the paper (px), or null
@@ -96,7 +96,7 @@ Item {
                 readonly property var f: map.fields[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
                 readonly property var win: map.winOf(f.id)
                 readonly property bool marked: map.isMarked(f.id)
-                readonly property bool held: drag.moved && (drag.id === f.id || (drag.group && marked))
+                readonly property bool held: fieldDrag.moved && (fieldDrag.id === f.id || (fieldDrag.group && marked))
                 readonly property bool hovered: area.containsMouse || closeArea.containsMouse || minArea.containsMouse
                 onHoveredChanged: {
                     if (hovered) bar.hoveredWin = f.id
@@ -192,21 +192,21 @@ Item {
                     pressAndHoldInterval: 500
                     // tablet: a long press selects (the press is not a drag or a click then)
                     onPressAndHold: e => {
-                        if (e.button !== Qt.LeftButton || drag.moved || divide.active) return
-                        drag.cancel()
+                        if (e.button !== Qt.LeftButton || fieldDrag.moved || divide.active) return
+                        fieldDrag.cancel()
                         map.toggleMark(field.f.id)
                     }
                     cursorShape: !map.hoverDivider ? Qt.ArrowCursor : map.hoverDivider.dir === "h" ? Qt.SplitHCursor : Qt.SplitVCursor
                     function paperPoint(e) { return area.mapToItem(paper, e.x, e.y) }
                     // hover: the window's live preview right of the bar
                     onContainsMouseChanged: {
-                        if (containsMouse && field.win && !drag.moved && !divide.active) bar.hovering(field, [field.win])
+                        if (containsMouse && field.win && !fieldDrag.moved && !divide.active) bar.hovering(field, [field.win])
                         else if (!containsMouse) { bar.leaving(field); if (!divide.active) map.hoverDivider = null }
                     }
                     onPositionChanged: e => {
                         const p = paperPoint(e)
                         if (divide.active) { divide.move(p); return }
-                        if (pressed) { drag.move(p); return }
+                        if (pressed) { fieldDrag.move(p); return }
                         map.hoverDivider = map.dividerAt(p.x, p.y)
                     }
                     onPressed: e => {
@@ -215,13 +215,13 @@ Item {
                         const d = map.dividerAt(p.x, p.y)
                         if (d) { bar.noPreview(); divide.start(d); return }
 
-                        drag.press(field.f.id, p)
+                        fieldDrag.press(field.f.id, p)
                     }
                     onReleased: e => {
                         if (e.button !== Qt.LeftButton) return
-                        if (divide.active) divide.stop(); else drag.release()
+                        if (divide.active) divide.stop(); else fieldDrag.release()
                     }
-                    onCanceled: { divide.stop(); drag.cancel() }
+                    onCanceled: { divide.stop(); fieldDrag.cancel() }
                     onClicked: e => {
                         if (e.button === Qt.MiddleButton && field.win) bar.closeWindow(field.win)
                         else if (e.button === Qt.RightButton) map.toggleMark(field.f.id)
@@ -275,7 +275,7 @@ Item {
         }
 
         // Free-floating windows: over the fields where they are, back to front. The front one
-        // paper-light, those behind it darker grey (depth without colour); the colour only as
+        // a lighter grey, those behind it darker (depth without colour); the colour only as
         // the stripe. A click brings one to the front; a maximised one is restored.
         Repeater {
             model: map.rooms.floating || []
@@ -285,15 +285,14 @@ Item {
                 required property int index
                 readonly property var win: map.winOf(modelData.id)
                 readonly property int depth: (map.rooms.floating || []).length - 1 - index      // 0: front
-                readonly property var tones: ["#f4f4f2", "#b4b4b2", "#7a7a78", "#4a4a4a"]
+                readonly property var tones: ["#3a3a3a", "#2a2a2a", "#202020", "#181818"]
                 readonly property bool lit: layerArea.containsMouse || bar.hoveredWin === modelData.id
-                readonly property bool light: depth < 2
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
                 color: tones[Math.min(depth, tones.length - 1)]
                 border.width: (lit ? 2 : 1) / bar.dpr
-                border.color: lit ? (light ? "#111111" : bar.ink) : "#000000"
+                border.color: lit ? bar.ink : bar.quieter
                 Rectangle {
                     x: 0; width: bar.stripe; height: parent.height
                     color: bar.colourOf(layer.modelData.id)
@@ -312,7 +311,7 @@ Item {
                     anchors { left: parent.left; right: parent.right; top: layerIcon.visible ? layerIcon.bottom : parent.top
                               margins: 4; leftMargin: 4 + bar.stripe }
                     text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
-                    color: layer.light ? "#111111" : bar.ink
+                    color: layer.lit || layer.depth === 0 ? bar.ink : bar.quiet
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     elide: Text.ElideRight
@@ -370,7 +369,7 @@ Item {
 
         // where a dragged field goes: the whole target (change places) or its half on that side
         Rectangle {
-            readonly property var t: drag.target
+            readonly property var t: fieldDrag.target
             readonly property bool full: t !== null && t.side === "middle"
             visible: t !== null
             z: 3
@@ -386,7 +385,7 @@ Item {
     // A selection: show only it.
     Text {
         id: showSelection
-        visible: map.marked.length > 0 && !drag.outside
+        visible: map.marked.length > 0 && !fieldDrag.outside
         x: bar.pad
         anchors.top: paper.bottom
         height: bar.rowHeight
@@ -407,7 +406,7 @@ Item {
 
     // Dragged out of the minimap: what will happen.
     Text {
-        visible: drag.outside
+        visible: fieldDrag.outside
         x: bar.pad
         anchors.top: paper.bottom
         text: i18n("Release to float")
@@ -420,7 +419,7 @@ Item {
 
     // Fields: press, move, release (points in the paper's px).
     QtObject {
-        id: drag
+        id: fieldDrag
         property string id: ""
         property real pressX: 0
         property real pressY: 0
@@ -429,7 +428,7 @@ Item {
         property var target: null            // {id, side ("middle": change places), x, y, width, height}
         property bool group: false           // a marked field: all marked ones go
         function press(id, p) {
-            drag.id = id; moved = false; outside = false; target = null
+            fieldDrag.id = id; moved = false; outside = false; target = null
             group = map.group && map.isMarked(id)
             pressX = p.x; pressY = p.y
         }
@@ -498,9 +497,9 @@ Item {
         onTriggered: if (req) rasterLeft.roomsRequest(req)
     }
 
-    readonly property bool dragging: drag.moved || divide.active
+    readonly property bool dragging: fieldDrag.moved || divide.active
     Connections {
         target: rasterLeft
-        function onOpenChanged() { if (!rasterLeft.open) { drag.cancel(); divide.stop() } }
+        function onOpenChanged() { if (!rasterLeft.open) { fieldDrag.cancel(); divide.stop() } }
     }
 }

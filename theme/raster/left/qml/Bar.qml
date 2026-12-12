@@ -104,11 +104,15 @@ Rectangle {
 
     // Window colours (design system, "Fensterfarben"): each window gets the next free one when
     // it opens; when it closes, its colour is free again. Shown only as a 3 px stripe at the
-    // left of its minimap field and before its row: no fill, no coloured text, no red. More
-    // windows than colours: the newest go without until one is free.
+    // left of its minimap field and before its row: no fill, no coloured text, no red. Each
+    // virtual desktop has its own seven (a window on all desktops: those of the first). More
+    // windows on a desktop than colours: the newest go without until one is free.
     readonly property var windowColours: ["#ffd21f", "#ff8a00", "#ff3b8b", "#a743ff", "#6366f1", "#2f7cf6", "#12b886"]
-    property var colourSlots: []                     // slot -> window id ("" = free)
-    function colourOf(id) { const i = colourSlots.indexOf(id); return i >= 0 ? windowColours[i] : "transparent" }
+    property var colourSlots: ({})                   // desktop -> [slot -> window id ("" = free)]
+    function colourOf(id) {
+        for (const d in colourSlots) { const i = colourSlots[d].indexOf(id); if (i >= 0) return windowColours[i] }
+        return "transparent"
+    }
     readonly property real stripe: Math.round(3 * dpr) / dpr      // 3 px, on whole device pixels
 
     function refresh() {
@@ -122,7 +126,7 @@ Rectangle {
             list.push({ row: i, id: String(ids[0]), app: tasks.data(idx, R.AppId) || "",
                         title: tasks.data(idx, Qt.DisplayRole) || "", appName: tasks.data(idx, R.AppName) || "",
                         active: tasks.data(idx, R.IsActive) === true, minimized: tasks.data(idx, R.IsMinimized) === true,
-                        w: g ? g.width : 16, h: g ? g.height : 10, icon: root.toolIcon(tasks.data(idx, R.AppId) || "") || tasks.data(idx, Qt.DecorationRole),
+                        w: g ? g.width : 16, h: g ? g.height : 10, icon: root.iconOf(tasks.data(idx, R.AppId) || ""),
                         desktops: (tasks.data(idx, R.VirtualDesktops) || []).map(d => String(d)),
                         allDesktops: tasks.data(idx, R.IsOnAllVirtualDesktops) === true })
         }
@@ -132,12 +136,20 @@ Rectangle {
         const place = w => { const p = stack.indexOf(w.id); return (p < 0 ? 1e4 : p) + (w.minimized ? 1e5 : 0) }
         list.sort((a, b) => place(a) - place(b) || a.row - b.row)
         // colours: closed windows free theirs, new ones (in the order they opened) take the next
-        const slots = windowColours.map((c, i) => colourSlots[i] && list.some(w => w.id === colourSlots[i]) ? colourSlots[i] : "")
+        const deskOf = w => w.allDesktops || !w.desktops.length ? "all" : w.desktops[0]
+        const slots = {}
         for (const w of list.slice().sort((a, b) => a.row - b.row)) {
-            if (slots.indexOf(w.id) >= 0) continue
-            const free = slots.indexOf("")
-            if (free < 0) break
-            slots[free] = w.id
+            const d = deskOf(w)
+            if (!slots[d]) {
+                const old = colourSlots[d] || []
+                slots[d] = windowColours.map((c, i) => old[i] && list.some(o => o.id === old[i] && deskOf(o) === d) ? old[i] : "")
+            }
+        }
+        for (const w of list.slice().sort((a, b) => a.row - b.row)) {
+            const s = slots[deskOf(w)]
+            if (s.indexOf(w.id) >= 0) continue
+            const free = s.indexOf("")
+            if (free >= 0) s[free] = w.id
         }
         if (JSON.stringify(slots) !== JSON.stringify(colourSlots)) colourSlots = slots
         wins = list
@@ -162,6 +174,9 @@ Rectangle {
 
     // a window's icon: its program's at the top if it is there (same theme, same size)
     function toolIcon(app) { const t = rasterLeft.tools.find(t => t.app === app); return t ? t.icon : "" }
+    // a window's icon by name (so the theme's monochrome one, drawn as a mask like the others):
+    // its program's at the top, or the one its desktop file names
+    function iconOf(app) { return app ? (toolIcon(app) || rasterLeft.appIcon(app)) : "" }
     function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
     function closeWindow(w) { tasks.requestClose(tasks.index(w.row, 0)) }
@@ -593,7 +608,7 @@ Rectangle {
                         Entry {
                             id: row
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
-                            icon: root.toolIcon(layer.model.AppId || "") || layer.model.decoration
+                            icon: root.iconOf(layer.model.AppId || "")
                             stripe: root.colourOf(layer.wid)
                             lit: root.hoveredWin === layer.wid
                             bright: layer.isActive
