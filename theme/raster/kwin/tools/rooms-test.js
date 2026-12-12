@@ -39,7 +39,7 @@ vm.createContext(ctx);
 const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
-                 removeWindow, targetAt, rectOf, clone, describe, find,
+                 removeWindow, targetAt, get preview() { return preview; }, rectOf, clone, describe, find,
                  zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom, report, request };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
@@ -265,6 +265,23 @@ T.request(JSON.stringify({ op: "alone", win: "C" }));
 check("request alone: C", z(), "C");
 T.request(JSON.stringify({ op: "alone", win: "C" }));
 check("double click on the zoomed field: one level out", z(), "v[B 0.50, C 0.50]");
+// 8c2. a preview of a drop changes nothing
+let keep0 = JSON.stringify(T.describe(T.model));
+T.request(JSON.stringify({ op: "preview", of: { op: "swap", win: "B", target: "C" } }));
+check("preview: the model as it was", JSON.stringify(T.describe(T.model)) === keep0, true);
+check("preview: B where C was", JSON.stringify(sent[sent.length - 1].preview.fields.find(f => f.id === "B")) ===
+      JSON.stringify(Object.assign({ id: "B" }, (({ x, y, width, height }) => ({ x, y, width, height }))(sent[sent.length - 1].fields.find(f => f.id === "C")))), true);
+T.request(JSON.stringify({ op: "preview", of: null }));
+const Q = W("Q", 400, 300, 400, 300);
+const plain = () => T.describe(T.model).replace(/ \d\.\d\d/g, "");
+const beforeQ = plain();
+T.request(JSON.stringify({ op: "swap", win: "Q", target: "C" }));
+check("a floating window dropped on the middle of C: takes its place, C floats", plain() + " " + !!T.find(C), beforeQ.replace("C", "Q") + " false");
+T.request(JSON.stringify({ op: "swap", win: "C", target: "Q" }));
+check("and back", plain(), beforeQ);
+stack.splice(stack.indexOf(Q), 1);
+
+check("preview gone", sent[sent.length - 1].preview, null);
 // 8d. several windows: together, moved together
 T.request(JSON.stringify({ op: "all" }));
 let keep = JSON.stringify(T.describe(T.model));
@@ -278,7 +295,7 @@ T.request(JSON.stringify({ op: "group", wins: ["A", "C"], target: "B", side: "bo
 check("group A, C under B: a room together", T.describe(T.model).replace(/ \d\.\d\d/g, ""), "v[B, h[A, C]]");
 const M = W("M", 0, 36, 1248, 924); M.maximizeMode = 3;
 T.report(true);
-check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].floating), JSON.stringify([{ id: "M", maximized: true, x: 0, y: 0, width: 1, height: 1 }]));
+check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].floating), JSON.stringify([{ id: "M", maximized: true, front: true, x: 0, y: 0, width: 1, height: 1 }]));
 T.request(JSON.stringify({ op: "restore", win: "M" }));
 check("restore: not maximised any more", M.maximizeMode + " " + sent[sent.length - 1].floating[0].maximized, "0 false");
 stack.splice(stack.indexOf(M), 1);

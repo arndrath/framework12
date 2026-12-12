@@ -412,6 +412,7 @@ function readTiles(t) {
 // Meta+Ctrl+, back, Meta+Ctrl+. forward, Meta+Alt+, / Meta+Alt+. the room before / after. Meta + pinch with two fingers (InputActions) gives the level steps.
 
 let zoom = null;               // windows the zoom shows, or null: everything
+let preview = null;            // a drop in the minimap worked out: {key, ok, fields} (previewOf)
 let drag = null;               // a window being dragged: {w, from, undo, target} (see below)
 const back = [], ahead = [];   // the history: zooms (arrays of windows, or null)
 
@@ -851,13 +852,36 @@ function mapArea() {
     if (!o) return null;
     return { x: a.x, y: a.y, width: o.geometry.x + o.geometry.width - a.x, height: a.height };
 }
+// A free-floating window is in front when no docked window it overlaps lies above it in
+// KWin's stacking order (the minimap draws it filled then; behind: only a dotted outline).
+function inFront(w) {
+    const order = workspace.stackingOrder, at = order.indexOf(w), g = w.frameGeometry;
+    return !windowsIn(model).some(o => {
+        if (o.minimized || order.indexOf(o) < at) return false;
+        const h = o.frameGeometry;
+        return h.x < g.x + g.width && g.x < h.x + h.width && h.y < g.y + g.height && g.y < h.y + h.height;
+    });
+}
+
+// A rect on the free paper (px from its corner) as parts of the minimap's paper: the free paper
+// and, right of it, the right side if it is open.
+function partOf(r) {
+    const a = area(), ref = mapArea();
+    return { x: +((r.x + a.x - ref.x) / ref.width).toFixed(4), y: +((r.y + a.y - ref.y) / ref.height).toFixed(4),
+             width: +(r.width / ref.width).toFixed(4), height: +(r.height / ref.height).toFixed(4) };
+}
+// The shown windows of a model laid out on the free paper, as minimap fields.
+function fieldsOf(n) {
+    const a = area(), out = [];
+    for (const [k, r] of rects(clone(n), { x: 0, y: 0, width: a.width, height: a.height }))
+        if (k.kind === "win" && !k.hidden) out.push(Object.assign({ id: idOf(k.w) }, partOf(r)));
+    return out;
+}
 function report(force) {
     const d = desktop(), a = area(), ref = mapArea();
     if (!d || !ref) return;
     const m = rects(clone(model), { x: 0, y: 0, width: a.width, height: a.height });
-    // parts of the minimap's paper: the free paper and, right of it, the right side if it is open
-    const part = r => ({ x: +((r.x + a.x - ref.x) / ref.width).toFixed(4), y: +((r.y + a.y - ref.y) / ref.height).toFixed(4),
-                         width: +(r.width / ref.width).toFixed(4), height: +(r.height / ref.height).toFixed(4) });
+    const part = partOf;
     const sides = [];
     if (ref.x + ref.width - (a.x + a.width) >= 1)
         sides.push(Object.assign({ kind: "right" }, part({ x: a.width, y: 0, width: ref.x + ref.width - (a.x + a.width), height: a.height })));
@@ -865,7 +889,7 @@ function report(force) {
     // free-floating windows on the rooms desktop, back to front: over the fields, as layers
     const floating = workspace.stackingOrder.filter(w => w.normalWindow && !w.minimized && !w.deleted && !find(w)
                                                         && !w.skipTaskbar && onRoomsDesktop(w))
-        .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3 },
+        .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3, front: inFront(w) },
                                 part({ x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y,
                                        width: w.frameGeometry.width, height: w.frameGeometry.height })));
     const z = zoomNode();
@@ -888,7 +912,7 @@ function report(force) {
     })(model, m.keys().next().value, []);
     const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: ref.width, height: ref.height },
                                   zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [], sides: sides,
-                                  floating: enabled ? floating : [],
+                                  floating: enabled ? floating : [], preview: enabled ? preview : null,
                                   only: zoom && zoom.only ? zoom.filter(w => !w.deleted).map(idOf) : [] });
     if (json === lastReport && !force) return;
     lastReport = json;
@@ -958,22 +982,65 @@ function tryModel(fn) {
     model = deserialise(JSON.parse(before));
     return false;
 }
-// Move together: the marked ones leave their places (the neighbours grow) and dock as one room
-// beside a docked window (target) or at an edge of the free paper (no target).
-function moveTogether(ws, t, side) {
-    ws = shownDocked(ws);
-    if (!ws.length || (t && ws.indexOf(t) >= 0) || (t && !find(t))) return false;
-    readBack(model);
-    const ok = tryModel(() => {
-        // a room that is exactly them keeps its inner divisions (minimised ones in it go along)
+
+// What a drop in the minimap does, on the model only (no build): swap, dock, group, undock.
+// False: it cannot be done (does not fit, no such target); the model is as before then.
+const SIDES = ["left", "right", "top", "bottom"];
+function plan(q) {
+    const w = q.win ? byId(q.win) : null, t = q.target ? byId(q.target) : null, a = area();
+    const before = JSON.stringify(serialise(model));
+    const undo = () => { model = deserialise(JSON.parse(before)); return false; };
+    const ok = () => fits(model, a.width, a.height) || undo();
+    if (q.op === "swap") {
+        // two docked windows change places; a free-floating one takes the docked one's place,
+        // which floats then
+        if (!w || !t || t === w || !find(t)) return false;
+        const fa = find(w), fb = find(t);
+        if (fa) {
+            [fa.node.w, fb.node.w] = [fb.node.w, fa.node.w];
+            [fa.node.hidden, fb.node.hidden] = [fb.node.hidden, fa.node.hidden];
+        } else {
+            if (!dockable(w)) return false;
+            fb.node.w = w;
+            fb.node.hidden = false;
+        }
+        return ok();
+    }
+    if (q.op === "dock") {
+        if (!w || !t || t === w || SIDES.indexOf(q.side) < 0 || !dockable(w)) return false;
+        if (find(w)) removeWindow(w);
+        const docked = !!find(t);
+        if (!docked && !dockable(t)) return undo();
+        apply(w, { kind: docked ? (neighbourAt(t, q.side) ? "between" : "beside") : "pair", side: q.side, target: t });
+        return ok();
+    }
+    if (q.op === "group") {
+        const ws = shownDocked((q.wins || []).map(byId));
+        if (!t || !find(t) || !ws.length || ws.indexOf(t) >= 0 || SIDES.indexOf(q.side) < 0) return false;
         const old = ws.length > 1 ? roomOf(ws) : null;
         const room = old ? clone(old) : ws.length > 1 ? groupRoom(ws) : win(ws[0]);
-        for (const w of old ? windowsIn(old) : ws) removeWindow(w);
-        if (t) dockBesideNode(room, t, side);
-        else dockEdgeNode(room, side, Math.max(MIN_SHARE, Math.min(MAX_SHARE, ws.length / (shownIn(model).length + ws.length))));
-    });
-    if (ok) { zoom = null; glide(build); }
-    return ok;
+        for (const o of old ? windowsIn(old) : ws) removeWindow(o);
+        dockBesideNode(room, t, q.side);
+        return ok();
+    }
+    if (q.op === "undock") {
+        const ws = (q.wins || [q.win]).map(byId).filter(o => o && find(o));
+        if (!ws.length) return false;
+        for (const o of ws) removeWindow(o);
+        return true;
+    }
+    return false;
+}
+
+// The minimap asks what a drop would do while it is dragged: the layout as it would be,
+// reported with the rest ("preview", declared at the top).
+function previewOf(q) {
+    if (!q) { preview = null; return; }
+    const saved = model;
+    model = clone(model);
+    const ok = plan(q);
+    preview = { key: q.key || JSON.stringify(q), ok: ok, fields: ok ? fieldsOf(model) : [] };
+    model = saved;
 }
 
 function request(json) {
@@ -981,60 +1048,37 @@ function request(json) {
     try { q = json ? JSON.parse(json) : null; } catch (e) { log("request: " + e); }
     if (!q || !enabled) { report(true); return; }
     log("request " + json);
+    if (q.op === "preview") { previewOf(q.of || null); report(true); return; }
+    preview = null;
     const w = q.win ? byId(q.win) : null;
     if (q.op === "all") zoomTo(null);
     else if (q.op === "in" && w && find(w)) zoomIn(w);
     else if (q.op === "alone" && w && find(w)) { if (sameZoom(zoom, [w])) zoomOut(); else zoomTo([w]); }
-    else if (q.op === "swap" && w && find(w)) {
-        const t = byId(q.target), a = find(w), b = t ? find(t) : null;
-        if (!b || t === w) { report(true); return; }
+    else if (q.op === "swap" || q.op === "dock" || q.op === "group" || q.op === "undock") {
         readBack(model);
-        const na = a.node, nb = b.node;
-        [na.w, nb.w] = [nb.w, na.w];
-        [na.hidden, nb.hidden] = [nb.hidden, na.hidden];
-        const ar = area();
-        if (!fits(model, ar.width, ar.height)) { [na.w, nb.w] = [nb.w, na.w]; [na.hidden, nb.hidden] = [nb.hidden, na.hidden]; report(true); return; }
-        glide(build);
+        const t = q.target ? byId(q.target) : null;
+        const ws = q.op === "group" ? (q.wins || []).map(byId) : q.op === "undock" ? (q.wins || [q.win]).map(byId) : [w];
+        const was = new Map(ws.concat([t]).filter(o => o).map(o => [o, !!find(o)]));
+        const gs = new Map(ws.filter(o => o).map(o => [o, floatGeo.get(o)]));
+        if (plan(q)) {
+            if (q.op === "group") zoom = null;
+            // what floats now goes back to where it was before it docked; what docked now
+            // keeps where it was, for later
+            const back = [];
+            for (const [o, before] of was) {
+                if (before && !find(o)) { back.push([o, gs.get(o) || floatGeo.get(o)]); floatGeo.delete(o); }
+                if (!before && find(o) && !floatGeo.has(o)) floatGeo.set(o, rect(o.frameGeometry));
+            }
+            glide(() => { build(); for (const [o, g] of back) if (g) o.frameGeometry = g; });
+        }
     }
     else if (q.op === "show") {
         const ws = shownDocked((q.wins || []).map(byId));
         if (ws.length === 1) zoomTo(ws);
         else if (ws.length) zoomTo(onlyZoom(ws));
     }
-    else if (q.op === "group") {
-        const t = byId(q.target);
-        if (["left", "right", "top", "bottom"].indexOf(q.side) < 0 || !t) { report(true); return; }
-        moveTogether((q.wins || []).map(byId), t, q.side);
-    }
     else if (q.op === "restore" && w) w.setMaximize(false, false);
     else if (q.op === "divide") { if (divide(q.path || [], q.index, q.at)) build(); else report(true); }
-    else if (q.op === "undock" && (q.wins || [q.win]).map(byId).some(o => o && find(o))) {
-        readBack(model);
-        const ws = (q.wins || [q.win]).map(byId).filter(o => o && find(o));
-        const gs = ws.map(o => floatGeo.get(o));
-        for (const o of ws) { removeWindow(o); floatGeo.delete(o); }
-        glide(() => { build(); ws.forEach((o, i) => { if (gs[i]) o.frameGeometry = gs[i]; }); });
-    } else if (q.op === "dock" && w && dockable(w)) {
-        const t = byId(q.target);
-        if (!t || t === w || ["left", "right", "top", "bottom"].indexOf(q.side) < 0) { report(true); return; }
-
-        readBack(model);
-        const before = JSON.stringify(serialise(model));
-        if (find(w)) removeWindow(w);
-        const docked = !!find(t);
-        const target = { kind: docked ? (neighbourAt(t, q.side) ? "between" : "beside") : "pair", side: q.side, target: t };
-        if (!docked && !dockable(t)) { model = deserialise(JSON.parse(before)); report(true); return; }
-        apply(w, target);
-        const a = area();
-        if (!fits(model, a.width, a.height)) {               // does not fit: as it was
-            model = deserialise(JSON.parse(before));
-            report(true);
-            return;
-        }
-        if (!floatGeo.has(w)) floatGeo.set(w, rect(w.frameGeometry));
-        if (!docked && !floatGeo.has(t)) floatGeo.set(t, rect(t.frameGeometry));
-        glide(build);
-    }
     report(true);
 }
 registerShortcut("RasterRoomsRequest", "Raster Rooms (internal): request from the bar", "", () => {

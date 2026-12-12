@@ -238,7 +238,8 @@ Rectangle {
         id: entry
         property alias text: word.text
         property var icon: ""
-        property color stripe: "transparent"     // the window's colour, before the row
+        property bool windowRow: false           // a window (the layers): a mark at the edge
+        property color stripe: "transparent"     // the window's colour, for the mark under the pointer
         property bool lit: false                 // its place elsewhere (minimap) is under the pointer
         property string hint: ""
         property int indent: 0
@@ -259,27 +260,29 @@ Rectangle {
         width: parent ? parent.width : 0
         height: root.rowHeight
 
-        // the window's colour: a 3 px stripe before the row (left of the text, clear of the
-        // active line at the bar's edge); minimised, the stripe is dotted (there but not
-        // visible). Without a colour, minimised rows keep the grey dots at the edge.
+        // A window row's mark at the bar's edge, 3 px: solid when the window is shown, dotted
+        // when it is minimised (there but not seen). Grey; white for the active window (the
+        // active line lies on it); in the window's colour only under the pointer (this row, or
+        // its field or layer in the minimap). Other rows (programs) have no mark.
         readonly property bool coloured: entry.stripe.a > 0
+        readonly property color markColour: (entry.rowHovered || entry.lit) && entry.coloured ? entry.stripe
+                                            : entry.bright || entry.rowHovered || entry.lit ? root.ink : root.quieter
         Rectangle {
-            visible: entry.coloured && !entry.minimized
-            x: root.pad - root.unit / 2 - root.stripe
-            width: root.stripe; height: entry.height - 4
+            visible: entry.windowRow && !entry.minimized
+            x: 0; width: root.stripe; height: entry.height - 4
             anchors.verticalCenter: parent.verticalCenter
-            color: entry.stripe
+            color: entry.markColour
         }
         Column {
             visible: entry.minimized
-            x: entry.coloured ? root.pad - root.unit / 2 - root.stripe : entry.indent
-            spacing: entry.coloured ? root.stripe / 2 : 2
+            x: entry.windowRow ? 0 : entry.indent
+            spacing: entry.windowRow ? root.stripe / 2 : 2
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: entry.coloured ? Math.floor((entry.height - 4) / (1.5 * root.stripe)) : Math.floor(entry.height / 4)
+                model: entry.windowRow ? Math.floor((entry.height - 4) / (1.5 * root.stripe)) : Math.floor(entry.height / 4)
                 Rectangle {
-                    width: entry.coloured ? root.stripe : 2; height: width
-                    color: entry.coloured ? entry.stripe : entry.quietHere
+                    width: entry.windowRow ? root.stripe : 2; height: width
+                    color: entry.windowRow ? entry.markColour : entry.quietHere
                 }
             }
         }
@@ -583,6 +586,7 @@ Rectangle {
                         readonly property bool isActive: model.IsActive === true
                         readonly property bool pinned: rasterLeft.pins.indexOf(wid) >= 0
                         readonly property bool held: layerDrag.wid === wid
+                        readonly property bool lit: row.rowHovered || root.hoveredWin === wid
                         // where it is shown: its place, or shifted to make room for a dragged layer
                         readonly property int shown: {
                             if (layerDrag.wid === "" || held) return rank
@@ -614,6 +618,7 @@ Rectangle {
                             id: row
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
                             icon: root.iconOf(layer.model.AppId || "")
+                            windowRow: true
                             stripe: root.colourOf(layer.wid)
                             lit: root.hoveredWin === layer.wid
                             bright: layer.isActive
@@ -672,14 +677,15 @@ Rectangle {
                 // rounded to 2 whole device pixels here so it stays sharp at 125 %.
                 Rectangle {
                     id: activeLine
-                    x: 0; width: 2 / root.dpr; height: root.rowHeight
+                    x: 0; width: root.stripe; height: root.rowHeight - 4
                     z: 3
                     color: root.ink
                     property Item target: null
                     property real fromY: 0
                     property real p: 1
-                    visible: target !== null
-                    y: target ? fromY + (target.y - fromY) * p : 0
+                    // under the pointer its row shows the window's colour instead
+                    visible: target !== null && !(target.lit === true && catchUp.running === false)
+                    y: (target ? fromY + (target.y - fromY) * p : 0) + 2
                     NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
             }
@@ -708,7 +714,7 @@ Rectangle {
         const l = activeLine
         if (!activeLayer) { l.target = null; return }
         const wasShown = l.target !== null
-        l.fromY = wasShown ? l.y : activeLayer.y
+        l.fromY = wasShown ? l.y - 2 : activeLayer.y
         l.target = activeLayer
         if (wasShown && root.animate) catchUp.restart()
         else { catchUp.stop(); l.p = 1 }

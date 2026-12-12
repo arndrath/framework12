@@ -37,6 +37,7 @@
 // rasterLeft.roomsRequest. The fields are kept while only their places change (the repeater
 // counts them), so a drag that is going on is not cut off by the live updates.
 import QtQuick
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 
 Item {
@@ -188,6 +189,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                    preventStealing: true                // the bar's scrolling must not take the drag
                     pressAndHoldInterval: 500
                     // tablet: a long press selects (the press is not a drag or a click then)
                     onPressAndHold: e => {
@@ -273,40 +275,69 @@ Item {
             }
         }
 
-        // Free-floating windows: over the fields where they are, back to front. The front one
-        // a lighter grey, those behind it darker (depth without colour); the colour only as
-        // the frame under the pointer. A click brings one to the front; a maximised one is restored.
+        // Free-floating windows, by one rule for front and back (KWin's stacking order):
+        //   in front of the docked windows it overlaps: filled, the frontmost a lighter grey,
+        //     the ones behind it darker; it can be clicked and dragged
+        //   behind a docked window: only a dotted outline (there, but not seen; as a
+        //     minimised row in the list), it takes no clicks, the fields under it stay usable
+        // Colour only under the pointer: the outline in the window's colour.
         Repeater {
             model: map.rooms.floating || []
-            delegate: Rectangle {
+            delegate: Item {
                 id: layer
                 required property var modelData
                 required property int index
                 readonly property var win: map.winOf(modelData.id)
-                readonly property int depth: (map.rooms.floating || []).length - 1 - index      // 0: front
+                readonly property bool front: modelData.front !== false
+                // 0: the frontmost of those in front
+                readonly property int depth: (map.rooms.floating || []).slice(index + 1).filter(o => o.front !== false).length
                 readonly property var tones: ["#3a3a3a", "#2a2a2a", "#202020", "#181818"]
                 readonly property bool lit: layerArea.containsMouse || bar.hoveredWin === modelData.id
+                readonly property color colour: { const c = bar.colourOf(modelData.id); return c === "transparent" ? bar.ink : c }
+                readonly property bool held: fieldDrag.moved && fieldDrag.id === modelData.id
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
-                color: tones[Math.min(depth, tones.length - 1)]
-                border.width: (lit ? 2 : 1) / bar.dpr
-                border.color: lit ? (bar.colourOf(modelData.id) === "transparent" ? bar.ink : bar.colourOf(modelData.id)) : bar.quieter
+                opacity: held ? 0.4 : 1
+                Rectangle {
+                    anchors.fill: parent
+                    visible: layer.front
+                    color: layer.tones[Math.min(layer.depth, layer.tones.length - 1)]
+                    border.width: (layer.lit ? 2 : 1) / bar.dpr
+                    border.color: layer.lit ? layer.colour : bar.quieter
+                }
+                Shape {
+                    anchors.fill: parent
+                    visible: !layer.front
+                    ShapePath {
+                        strokeColor: layer.lit ? layer.colour : bar.quiet
+                        strokeWidth: (layer.lit ? 2 : 1) / bar.dpr
+                        strokeStyle: ShapePath.DashLine
+                        dashPattern: [2, 3]
+                        fillColor: "transparent"
+                        startX: 0; startY: 0
+                        PathLine { x: layer.width; y: 0 }
+                        PathLine { x: layer.width; y: layer.height }
+                        PathLine { x: 0; y: layer.height }
+                        PathLine { x: 0; y: 0 }
+                    }
+                }
                 Kirigami.Icon {
                     id: layerIcon
                     x: 4; y: 4
                     width: bar.iconSize; height: bar.iconSize
-                    visible: layer.win !== null && layer.height >= bar.iconSize + 8
+                    visible: layer.front && layer.win !== null && layer.height >= bar.iconSize + 8
                     source: layer.win ? layer.win.icon : ""
                     isMask: true
                     color: layerTitle.color
                 }
                 Text {
                     id: layerTitle
+                    visible: layer.front
                     anchors { left: parent.left; right: parent.right; top: layerIcon.visible ? layerIcon.bottom : parent.top
                               margins: 4 }
                     text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
-                    color: layer.lit || layer.depth === 0 ? bar.ink : bar.quiet
+                    color: layer.lit || (layer.win && layer.win.active) ? bar.ink : bar.quiet
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     elide: Text.ElideRight
@@ -314,14 +345,52 @@ Item {
                 MouseArea {
                     id: layerArea
                     anchors.fill: parent
+                    enabled: layer.front
                     hoverEnabled: true
+                    preventStealing: true
+                    function paperPoint(e) { return layerArea.mapToItem(paper, e.x, e.y) }
                     onContainsMouseChanged: {
-                        if (containsMouse) { bar.hoveredWin = layer.modelData.id; if (layer.win) bar.hovering(layer, [layer.win]) }
+                        if (containsMouse) { bar.hoveredWin = layer.modelData.id; if (layer.win && !fieldDrag.moved) bar.hovering(layer, [layer.win]) }
                         else { if (bar.hoveredWin === layer.modelData.id) bar.hoveredWin = ""; bar.leaving(layer) }
                     }
-                    onClicked: {
-                        if (layer.modelData.maximized) rasterLeft.roomsRequest({ op: "restore", win: layer.modelData.id })
-                        else if (layer.win) bar.activate(layer.win)
+                    onPressed: e => fieldDrag.press(layer.modelData.id, paperPoint(e), true)
+                    onPositionChanged: e => { if (pressed) fieldDrag.move(paperPoint(e)) }
+                    onReleased: fieldDrag.release()
+                    onCanceled: fieldDrag.cancel()
+                }
+            }
+        }
+
+        // What a drop would give, before it is done: the layout as the script works it out
+        // (rooms.preview), over the minimap; the moved windows with the bright line.
+        Rectangle {
+            id: previewLayer
+            readonly property var p: map.rooms.preview || null
+            readonly property bool on: fieldDrag.moved && p !== null && p.ok === true && p.key === fieldDrag.key && fieldDrag.key !== ""
+            anchors.fill: parent
+            visible: on
+            z: 4
+            color: paper.color
+            Repeater {
+                model: previewLayer.on ? previewLayer.p.fields : []
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property var win: map.winOf(modelData.id)
+                    readonly property bool moving: fieldDrag.moving().indexOf(modelData.id) >= 0
+                    x: modelData.x * paper.width; y: modelData.y * paper.height
+                    width: modelData.width * paper.width; height: modelData.height * paper.height
+                    color: "#000000"
+                    border.width: (moving ? 2 : 1) / bar.dpr
+                    border.color: moving ? bar.ink : bar.quieter
+                    Text {
+                        anchors { fill: parent; margins: 4 }
+                        text: parent.win ? bar.shortTitle(parent.win.title, parent.win.appName) : ""
+                        color: parent.moving ? bar.ink : bar.quiet
+                        font.family: bar.labelFont
+                        font.pixelSize: bar.labelSize
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideRight
+                        maximumLineCount: Math.max(1, Math.floor(height / (bar.labelSize + 3)))
                     }
                 }
             }
@@ -366,7 +435,7 @@ Item {
         Rectangle {
             readonly property var t: fieldDrag.target
             readonly property bool full: t !== null && t.side === "middle"
-            visible: t !== null
+            visible: t !== null && !previewLayer.on
             z: 3
             color: bar.ink
             opacity: 0.35
@@ -401,7 +470,7 @@ Item {
 
     // Dragged out of the minimap: what will happen.
     Text {
-        visible: fieldDrag.outside
+        visible: fieldDrag.outside && !fieldDrag.floating
         x: bar.pad
         anchors.top: paper.bottom
         text: i18n("Release to float")
@@ -420,12 +489,33 @@ Item {
         property real pressY: 0
         property bool moved: false
         property bool outside: false
+        property bool floating: false        // a free-floating window (layer), not a field
         property var target: null            // {id, side ("middle": change places), x, y, width, height}
-        property bool group: false           // a marked field: all marked ones go
-        function press(id, p) {
-            fieldDrag.id = id; moved = false; outside = false; target = null
-            group = map.group && map.isMarked(id)
+        property bool group: false           // a selected field: all selected ones go
+        property string key: ""              // the drop asked about for a preview
+        function press(id, p, floating) {
+            fieldDrag.id = id; moved = false; outside = false; target = null; key = ""
+            fieldDrag.floating = floating === true
+            group = !fieldDrag.floating && map.group && map.isMarked(id)
             pressX = p.x; pressY = p.y
+        }
+        // the windows that move
+        function moving() { return id === "" ? [] : group ? map.marked : [id] }
+        // what releasing here would ask the script, or null
+        function request() {
+            if (id === "" || !moved) return null
+            if (outside) return floating ? null : group ? { op: "undock", wins: map.marked } : { op: "undock", win: id }
+            if (!target) return null
+            if (group) return { op: "group", wins: map.marked, target: target.id, side: target.side }
+            if (target.side === "middle") return { op: "swap", win: id, target: target.id }
+            return { op: "dock", win: id, target: target.id, side: target.side }
+        }
+        function ask() {
+            const q = request()
+            const k = q && !outside ? JSON.stringify(q) : ""
+            if (k === key) return
+            key = k
+            rasterLeft.roomsRequest(k ? { op: "preview", of: Object.assign({ key: k }, q) } : { op: "preview" })
         }
         function move(p) {
             if (id === "") return
@@ -433,32 +523,42 @@ Item {
             if (!moved) { moved = true; bar.noPreview() }
             outside = p.x < 0 || p.y < 0 || p.x > paper.width || p.y > paper.height
             target = null
-            if (outside) return
-            const fx = p.x / paper.width, fy = p.y / paper.height
-            const f = map.fields.find(f => f.id !== id && !(group && map.isMarked(f.id))
-                                           && fx >= f.x && fx < f.x + f.width && fy >= f.y && fy < f.y + f.height)
-            if (!f) return
-            const d = { left: (fx - f.x) / f.width, right: 1 - (fx - f.x) / f.width,
-                        top: (fy - f.y) / f.height, bottom: 1 - (fy - f.y) / f.height }
-            const side = Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b)
-            // the middle (more than a quarter from every edge): change places; several marked
-            // ones only dock, at the nearest edge
-            target = { id: f.id, side: d[side] > 0.25 && !group ? "middle" : side, x: f.x, y: f.y, width: f.width, height: f.height }
+            if (!outside) {
+                const fx = p.x / paper.width, fy = p.y / paper.height
+                const f = map.fields.find(f => f.id !== id && !(group && map.isMarked(f.id))
+                                               && fx >= f.x && fx < f.x + f.width && fy >= f.y && fy < f.y + f.height)
+                if (f) {
+                    const d = { left: (fx - f.x) / f.width, right: 1 - (fx - f.x) / f.width,
+                                top: (fy - f.y) / f.height, bottom: 1 - (fy - f.y) / f.height }
+                    const side = Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b)
+                    // the middle (more than a quarter from every edge): change places; several
+                    // selected ones only dock, at the nearest edge
+                    target = { id: f.id, side: d[side] > 0.25 && !group ? "middle" : side, x: f.x, y: f.y, width: f.width, height: f.height }
+                }
+            }
+            ask()
         }
         function release() {
-            if (id !== "" && group && moved) {
-                if (outside) rasterLeft.roomsRequest({ op: "undock", wins: map.marked })
-                else if (target) rasterLeft.roomsRequest({ op: "group", wins: map.marked, target: target.id, side: target.side })
-            } else if (id !== "") {
-                if (!moved) { map.marked = []; clickLater.req = { op: "in", win: id } }
-                if (!moved) clickLater.restart()
-                else if (outside) rasterLeft.roomsRequest({ op: "undock", win: id })
-                else if (target && target.side === "middle") rasterLeft.roomsRequest({ op: "swap", win: id, target: target.id })
-                else if (target) rasterLeft.roomsRequest({ op: "dock", win: id, target: target.id, side: target.side })
+            if (id !== "" && !moved && !floating) {
+                map.marked = []
+                clickLater.req = { op: "in", win: id }
+                clickLater.restart()
+            } else if (id !== "" && !moved && floating) {
+                const o = (map.rooms.floating || []).find(o => o.id === id)
+                const w = map.winOf(id)
+                if (o && o.maximized) rasterLeft.roomsRequest({ op: "restore", win: id })
+                else if (w) bar.activate(w)
+            } else {
+                const q = request()
+                if (q) rasterLeft.roomsRequest(q)                 // clears the preview too
+                else if (key !== "") rasterLeft.roomsRequest({ op: "preview" })
             }
-            cancel()
+            id = ""; moved = false; outside = false; target = null; group = false; floating = false; key = ""
         }
-        function cancel() { id = ""; moved = false; outside = false; target = null; group = false }
+        function cancel() {
+            if (key !== "") rasterLeft.roomsRequest({ op: "preview" })
+            id = ""; moved = false; outside = false; target = null; group = false; floating = false; key = ""
+        }
     }
 
     // Dividers: dragged, the new place goes to the script at most every 40 ms; it builds the
