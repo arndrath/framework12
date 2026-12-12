@@ -17,7 +17,7 @@ function W(name, x, y, w, h, minW, minH) {
                 layer: 2, skipTaskbar: false, onAllDesktops: false, desktops: [D2], output: { name: "eDP-1" },
                 internalId: { toString: () => name },
                 interactiveMoveResizeStarted: signal(), interactiveMoveResizeFinished: signal(),
-                minimizedChanged: signal(), desktopsChanged: signal(), maximizedChanged: signal(),
+                minimizedChanged: signal(), desktopsChanged: signal(), maximizedChanged: signal(), frameGeometryChanged: signal(),
                 maximizeMode: 0, setMaximize(h, v) { o.maximizeMode = (h ? 2 : 0) | (v ? 1 : 0); } };
     Object.defineProperty(o, "width", { get: () => o.frameGeometry.width });
     Object.defineProperty(o, "height", { get: () => o.frameGeometry.height });
@@ -268,24 +268,20 @@ check("double click on the zoomed field: one level out", z(), "v[B 0.50, C 0.50]
 // 8d. several windows: together, moved together
 T.request(JSON.stringify({ op: "all" }));
 let keep = JSON.stringify(T.describe(T.model));
-T.request(JSON.stringify({ op: "together", wins: ["B", "C"] }));
-check("together: B and C are a room already, only the zoom", z() + " " + (JSON.stringify(T.describe(T.model)) === keep), "v[B 0.50, C 0.50] true");
-T.request(JSON.stringify({ op: "together", wins: ["A", "C"] }));
-check("together: A and C as one room where A was, zoomed", T.describe(T.model).replace(/ \d\.\d\d/g, "") + " | " + z().replace(/ \d\.\d\d/g, ""), "h[h[A, C], B] | h[A, C]");
+T.request(JSON.stringify({ op: "show", wins: ["A", "C"] }));
+check("show selection A, C: only them, as they lie", z().replace(/ \d\.\d\d/g, "") + " " + (JSON.stringify(T.describe(T.model)) === keep), "h[A, C] true");
+check("show selection: the minimap knows it", sent[sent.length - 1].only.join(","), "A,C");
+T.request(JSON.stringify({ op: "show", wins: ["A", "B", "C"] }));
+check("show selection of all: everything", z(), "all");
 T.request(JSON.stringify({ op: "all" }));
 T.request(JSON.stringify({ op: "group", wins: ["A", "C"], target: "B", side: "bottom" }));
 check("group A, C under B: a room together", T.describe(T.model).replace(/ \d\.\d\d/g, ""), "v[B, h[A, C]]");
-T.request(JSON.stringify({ op: "group", wins: ["A", "C"], side: "top" }));
-check("group to the top edge: still one room", T.describe(T.model).replace(/ \d\.\d\d/g, ""), "v[h[A, C], B]");
-T.request(JSON.stringify({ op: "dock", win: "B", side: "left" }));
-check("one field to the left edge", T.describe(T.model).replace(/ \d\.\d\d/g, ""), "h[B, h[A, C]]");
 const M = W("M", 0, 36, 1248, 924); M.maximizeMode = 3;
 T.report(true);
-check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].over), JSON.stringify([{ id: "M", x: 0, y: 0, width: 1, height: 1 }]));
+check("a floating maximised window: over the fields", JSON.stringify(sent[sent.length - 1].floating), JSON.stringify([{ id: "M", maximized: true, x: 0, y: 0, width: 1, height: 1 }]));
 T.request(JSON.stringify({ op: "restore", win: "M" }));
-check("restore: not maximised any more", M.maximizeMode + " " + sent[sent.length - 1].over.length, "0 0");
+check("restore: not maximised any more", M.maximizeMode + " " + sent[sent.length - 1].floating[0].maximized, "0 false");
 stack.splice(stack.indexOf(M), 1);
-T.request(JSON.stringify({ op: "group", wins: ["A", "C"], side: "bottom" }));
 T.request(JSON.stringify({ op: "dock", win: "A", target: "B", side: "left" }));
 T.request(JSON.stringify({ op: "undock", win: "A" }));
 T.request(JSON.stringify({ op: "dock", win: "A", target: "C", side: "right" }));

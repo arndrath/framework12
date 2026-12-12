@@ -428,6 +428,7 @@ function zoomNode() {
     if (!zoom) return null;
     const ws = zoom.filter(w => !w.deleted && find(w) && !find(w).node.hidden);
     if (!ws.length) return null;
+    if (zoom.only) return only(ws);
     let n = model;
     for (;;) {
         if (n.kind !== "split") break;
@@ -437,6 +438,22 @@ function zoomNode() {
     }
     return n === model ? null : n;
 }
+// A selection shown (minimap: "Show selection"): only these windows, in the arrangement they
+// have among each other (the room tree without the others). Nothing in the rooms changes; the
+// tree is made anew each time (a copy: its sizes are not read back).
+function only(ws) {
+    function prune(n) {
+        if (n.kind === "win") return ws.indexOf(n.w) >= 0 ? win(n.w) : null;
+        if (n.kind !== "split") return null;
+        const kids = [], sizes = [];
+        n.kids.forEach((k, i) => { const c = prune(k); if (c) { kids.push(c); sizes.push(n.sizes[i]); } });
+        if (!kids.length) return null;
+        if (kids.length === 1) return kids[0];
+        return split(n.dir, kids, scale(sizes));
+    }
+    return prune(model);
+}
+function onlyZoom(ws) { const z = ws.slice(); z.only = true; return z; }
 function raise(n) {
     const ws = windowsIn(n).filter(w => !w.minimized && !w.deleted);
     for (const w of ws) workspace.raiseWindow(w);
@@ -460,11 +477,12 @@ function glide(fn) {
 
 function sameZoom(a, b) {
     if (!a || !b) return a === b;
-    return a.length === b.length && a.every(w => b.indexOf(w) >= 0);
+    return !!a.only === !!b.only && a.length === b.length && a.every(w => b.indexOf(w) >= 0);
 }
 function zoomTo(ws, record) {
     if (ws && !ws.length) ws = null;
     if (ws && !zoomNodeOf(ws)) ws = null;              // that is everything
+    if (ws && ws.only && ws.filter(w => find(w) && !find(w).node.hidden).length >= shownIn(model).length) ws = null;
     if (sameZoom(ws, zoom)) return;
     if (record !== false) { back.push(zoom); ahead.length = 0; while (back.length > 50) back.shift(); }
     readBack(model);
@@ -556,6 +574,7 @@ workspace.windowActivated.connect(w => {
     if (building || !w || !roomsShown()) return;
     const n = zoomNode();
     if (!n || contains(n, w) || !find(w)) return;
+    if (zoom.only) { zoomTo(null); return; }
     let p = n;                                           // out until it is in it
     while (p && p !== model && !contains(p, w)) p = parentOf(p);
     zoomTo(p && p !== model ? windowsIn(p) : null);
@@ -843,11 +862,12 @@ function report(force) {
     if (ref.x + ref.width - (a.x + a.width) >= 1)
         sides.push(Object.assign({ kind: "right" }, part({ x: a.width, y: 0, width: ref.x + ref.width - (a.x + a.width), height: a.height })));
     const fields = [];
-    // free-floating maximised windows on the rooms desktop: over everything
-    const over = workspace.stackingOrder.filter(w => w.normalWindow && !w.minimized && !w.deleted && !find(w)
-                                                    && w.maximizeMode === 3 && onRoomsDesktop(w))
-        .map(w => Object.assign({ id: idOf(w) }, part({ x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y,
-                                                         width: w.frameGeometry.width, height: w.frameGeometry.height })));
+    // free-floating windows on the rooms desktop, back to front: over the fields, as layers
+    const floating = workspace.stackingOrder.filter(w => w.normalWindow && !w.minimized && !w.deleted && !find(w)
+                                                        && !w.skipTaskbar && onRoomsDesktop(w))
+        .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3 },
+                                part({ x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y,
+                                       width: w.frameGeometry.width, height: w.frameGeometry.height })));
     const z = zoomNode();
     let zoomRect = null;
     // clone() makes new nodes: walk both trees side by side
@@ -868,7 +888,8 @@ function report(force) {
     })(model, m.keys().next().value, []);
     const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: ref.width, height: ref.height },
                                   zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [], sides: sides,
-                                  over: enabled ? over : [] });
+                                  floating: enabled ? floating : [],
+                                  only: zoom && zoom.only ? zoom.filter(w => !w.deleted).map(idOf) : [] });
     if (json === lastReport && !force) return;
     lastReport = json;
     callDBus(...LEFT, "setRooms", json);
@@ -937,22 +958,6 @@ function tryModel(fn) {
     model = deserialise(JSON.parse(before));
     return false;
 }
-// Show together: the marked ones as one room, where the first of them (in reading order) was,
-// and the zoom on that room.
-function together(ws) {
-    ws = shownDocked(ws);
-    if (ws.length === 1) { zoomTo(ws); return; }
-    if (ws.length < 2) return;
-    readBack(model);
-    if (!roomOf(ws) && !tryModel(() => {
-        const room = groupRoom(ws), first = room.kids[0].w;
-        for (const w of ws) if (w !== first) removeWindow(w);
-        replace(find(first).node, room);
-        fill();
-    })) return;
-    zoomTo(ws);
-    if (sameZoom(zoom, ws)) glide(build);                // zoomTo did nothing: it was zoomed already
-}
 // Move together: the marked ones leave their places (the neighbours grow) and dock as one room
 // beside a docked window (target) or at an edge of the free paper (no target).
 function moveTogether(ws, t, side) {
@@ -991,10 +996,14 @@ function request(json) {
         if (!fits(model, ar.width, ar.height)) { [na.w, nb.w] = [nb.w, na.w]; [na.hidden, nb.hidden] = [nb.hidden, na.hidden]; report(true); return; }
         glide(build);
     }
-    else if (q.op === "together") together((q.wins || []).map(byId));
+    else if (q.op === "show") {
+        const ws = shownDocked((q.wins || []).map(byId));
+        if (ws.length === 1) zoomTo(ws);
+        else if (ws.length) zoomTo(onlyZoom(ws));
+    }
     else if (q.op === "group") {
-        const t = q.target ? byId(q.target) : null;
-        if (["left", "right", "top", "bottom"].indexOf(q.side) < 0 || (q.target && !t)) { report(true); return; }
+        const t = byId(q.target);
+        if (["left", "right", "top", "bottom"].indexOf(q.side) < 0 || !t) { report(true); return; }
         moveTogether((q.wins || []).map(byId), t, q.side);
     }
     else if (q.op === "restore" && w) w.setMaximize(false, false);
@@ -1006,14 +1015,9 @@ function request(json) {
         for (const o of ws) { removeWindow(o); floatGeo.delete(o); }
         glide(() => { build(); ws.forEach((o, i) => { if (gs[i]) o.frameGeometry = gs[i]; }); });
     } else if (q.op === "dock" && w && dockable(w)) {
-        const t = q.target ? byId(q.target) : null;
-        if ((q.target && !t) || t === w || ["left", "right", "top", "bottom"].indexOf(q.side) < 0) { report(true); return; }
-        if (!t) {                                        // at an edge of the free paper
-            if (!find(w)) { report(true); return; }
-            moveTogether([w], null, q.side);
-            report(true);
-            return;
-        }
+        const t = byId(q.target);
+        if (!t || t === w || ["left", "right", "top", "bottom"].indexOf(q.side) < 0) { report(true); return; }
+
         readBack(model);
         const before = JSON.stringify(serialise(model));
         if (find(w)) removeWindow(w);
@@ -1107,20 +1111,21 @@ function hook(w) {
     w.interactiveMoveResizeFinished.connect(() => dragFinished(w));
     w.minimizedChanged.connect(() => {
         const f = find(w);
-        if (!f || f.node.hidden === w.minimized) return;
+        if (!f || f.node.hidden === w.minimized) { reportSoon(); return; }
         readBack(model);
         f.node.hidden = w.minimized;                      // its place goes to the neighbours and back
         fill();                                           // back next to a single one: no gap
         glide(build);
     });
     w.maximizedChanged.connect(() => maximized(w));
+    w.frameGeometryChanged.connect(() => { if (!find(w) && onRoomsDesktop(w)) reportSoon(); });
     w.desktopsChanged.connect(() => {
         if (find(w) && !onRoomsDesktop(w)) { readBack(model); removeWindow(w); floatGeo.delete(w); build(); }
     });
 }
 // A docked window maximised (title bar double click, Meta+Up): the window alone, the rooms stay;
-// maximised again, the zoom from before. A free-floating maximised window: the minimap shows it
-// over the others (report: "over"); a click there restores it.
+// maximised again, the zoom from before. Free-floating windows: the minimap shows them over the
+// fields (report: "floating", maximised ones marked); a click on a maximised one restores it.
 let unmaximizing = false;
 function maximized(w) {
     if (unmaximizing) return;
@@ -1139,8 +1144,17 @@ function maximized(w) {
     t.start();
 }
 
+// Free-floating windows move, come forward, go: the minimap hears of it (a moment later, once).
+const reportTimer = new QTimer();
+reportTimer.singleShot = true;
+reportTimer.interval = 60;
+reportTimer.timeout.connect(() => report());
+function reportSoon() { reportTimer.start(); }
+if (workspace.stackingOrderChanged) workspace.stackingOrderChanged.connect(reportSoon);
+
 workspace.windowAdded.connect(hook);
 workspace.windowRemoved.connect(w => {
+    reportSoon();
     hooked.delete(w);
     if (drag && drag.w === w) { drag = null; veil(null); edgesOff(false); }
     floatGeo.delete(w);

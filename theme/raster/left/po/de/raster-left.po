@@ -87,3 +87,6 @@ msgstr "Desktop"
 
 msgid "Release to float"
 msgstr "Loslassen zum Lösen"
+
+msgid "Show selection (%1)"
+msgstr "Auswahl zeigen (%1)"

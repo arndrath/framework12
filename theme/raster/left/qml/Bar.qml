@@ -100,6 +100,16 @@ Rectangle {
         return r
     }
     property string hoveredApp: ""                   // a program at the top under the pointer: its fields light up
+    property string hoveredWin: ""                   // a window under the pointer (list row or minimap): its other place lights up
+
+    // Window colours (design system, "Fensterfarben"): each window gets the next free one when
+    // it opens; when it closes, its colour is free again. Shown only as a 3 px stripe at the
+    // left of its minimap field and before its row: no fill, no coloured text, no red. More
+    // windows than colours: the newest go without until one is free.
+    readonly property var windowColours: ["#ffd21f", "#ff8a00", "#ff3b8b", "#a743ff", "#6366f1", "#2f7cf6", "#12b886"]
+    property var colourSlots: []                     // slot -> window id ("" = free)
+    function colourOf(id) { const i = colourSlots.indexOf(id); return i >= 0 ? windowColours[i] : "transparent" }
+    readonly property real stripe: Math.round(3 * dpr) / dpr      // 3 px, on whole device pixels
 
     function refresh() {
         const R = TaskManager.AbstractTasksModel
@@ -121,6 +131,15 @@ Rectangle {
         // but nothing of them is in front: they come after the visible ones, in stack order.
         const place = w => { const p = stack.indexOf(w.id); return (p < 0 ? 1e4 : p) + (w.minimized ? 1e5 : 0) }
         list.sort((a, b) => place(a) - place(b) || a.row - b.row)
+        // colours: closed windows free theirs, new ones (in the order they opened) take the next
+        const slots = windowColours.map((c, i) => colourSlots[i] && list.some(w => w.id === colourSlots[i]) ? colourSlots[i] : "")
+        for (const w of list.slice().sort((a, b) => a.row - b.row)) {
+            if (slots.indexOf(w.id) >= 0) continue
+            const free = slots.indexOf("")
+            if (free < 0) break
+            slots[free] = w.id
+        }
+        if (JSON.stringify(slots) !== JSON.stringify(colourSlots)) colourSlots = slots
         wins = list
     }
 
@@ -203,7 +222,9 @@ Rectangle {
     component Entry: Item {
         id: entry
         property alias text: word.text
-        property string icon: ""
+        property var icon: ""
+        property color stripe: "transparent"     // the window's colour, before the row
+        property bool lit: false                 // its place elsewhere (minimap) is under the pointer
         property string hint: ""
         property int indent: 0
         property bool minimized: false
@@ -223,6 +244,15 @@ Rectangle {
         width: parent ? parent.width : 0
         height: root.rowHeight
 
+        // the window's colour: a 3 px stripe before the row (left of the text, clear of the
+        // active line at the bar's edge)
+        Rectangle {
+            visible: entry.stripe.a > 0
+            x: root.pad - root.unit / 2 - root.stripe
+            width: root.stripe; height: entry.height - 4
+            anchors.verticalCenter: parent.verticalCenter
+            color: entry.stripe
+        }
         // dotted = there but not visible (minimised)
         Column {
             visible: entry.minimized
@@ -235,7 +265,7 @@ Rectangle {
         }
         Kirigami.Icon {
             id: glyph
-            visible: entry.icon !== ""
+            visible: !!entry.icon && entry.icon !== ""
             anchors { left: parent.left; leftMargin: root.pad + entry.indent; verticalCenter: parent.verticalCenter }
             width: visible ? root.iconSize : 0; height: root.iconSize
             source: entry.icon
@@ -248,7 +278,7 @@ Rectangle {
             id: word
             anchors { left: glyph.right; leftMargin: glyph.visible ? root.unit : 0
                       right: hintText.left; rightMargin: root.unit; verticalCenter: parent.verticalCenter }
-            color: entry.hovered || entry.bright ? root.ink : root.quiet
+            color: entry.hovered || entry.bright || entry.lit ? root.ink : root.quiet
             font.family: root.entryFont
             font.pixelSize: root.entrySize
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
@@ -563,6 +593,9 @@ Rectangle {
                         Entry {
                             id: row
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
+                            icon: root.toolIcon(layer.model.AppId || "") || layer.model.decoration
+                            stripe: root.colourOf(layer.wid)
+                            lit: root.hoveredWin === layer.wid
                             bright: layer.isActive
                             minimized: layer.model.IsMinimized === true
                             pinnable: true
@@ -570,6 +603,8 @@ Rectangle {
                             onHoveredChanged: {
                                 const w = root.layerWins[layer.rank]
                                 if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
+                                if (hovered) root.hoveredWin = layer.wid
+                                else if (root.hoveredWin === layer.wid) root.hoveredWin = ""
                             }
                             onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
                             onClicked: button => {
