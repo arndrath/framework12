@@ -93,6 +93,8 @@ Rectangle {
     // are not docked (free or minimised). Elsewhere all is as before.
     readonly property bool roomsHere: rasterLeft.rooms.enabled === true && rasterLeft.rooms.desktop === desktop
     readonly property var docked: roomsHere ? (rasterLeft.rooms.fields || []).map(f => f.id) : []
+    // free-floating windows behind a docked one (the minimap draws them dashed): dashed here too
+    readonly property var behind: roomsHere ? (rasterLeft.rooms.floating || []).filter(o => o.front === false).map(o => o.id) : []
     readonly property var layerWins: roomsHere ? shownWins.filter(w => docked.indexOf(w.id) < 0) : shownWins
     readonly property var rankOf: {                  // window id -> place in layerWins
         const r = {}
@@ -239,6 +241,7 @@ Rectangle {
         property alias text: word.text
         property var icon: ""
         property bool windowRow: false           // a window (the layers): a mark at the edge
+        property bool behind: false              // behind a docked window: the mark dashed
         property color stripe: "transparent"     // the window's colour, for the mark under the pointer
         property bool lit: false                 // its place elsewhere (minimap) is under the pointer
         property string hint: ""
@@ -268,10 +271,20 @@ Rectangle {
         readonly property color markColour: (entry.rowHovered || entry.lit) && entry.coloured ? entry.stripe
                                             : entry.bright || entry.rowHovered || entry.lit ? root.ink : root.quieter
         Rectangle {
-            visible: entry.windowRow && !entry.minimized
+            visible: entry.windowRow && !entry.minimized && !entry.behind
             x: 0; width: root.stripe; height: entry.height - 4
             anchors.verticalCenter: parent.verticalCenter
             color: entry.markColour
+        }
+        // behind a docked window: dashed (there, partly hidden)
+        Column {
+            visible: entry.windowRow && !entry.minimized && entry.behind
+            x: 0; spacing: root.stripe
+            anchors.verticalCenter: parent.verticalCenter
+            Repeater {
+                model: Math.floor((entry.height - 4 + root.stripe) / (3 * root.stripe))
+                Rectangle { width: root.stripe; height: 2 * root.stripe; color: entry.markColour }
+            }
         }
         Column {
             visible: entry.minimized
@@ -619,6 +632,7 @@ Rectangle {
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
                             icon: root.iconOf(layer.model.AppId || "")
                             windowRow: true
+                            behind: root.behind.indexOf(layer.wid) >= 0
                             stripe: root.colourOf(layer.wid)
                             lit: root.hoveredWin === layer.wid
                             bright: layer.isActive
