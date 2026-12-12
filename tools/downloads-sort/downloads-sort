@@ -1,0 +1,281 @@
+#!/usr/bin/python3 -I
+"""Suggests a folder for every new download and clears out old installers.
+
+  downloads-sort scan       look for finished downloads, ask about each (downloads-sort.service)
+  downloads-sort ask FILE   show one suggestion, wait for the click, move (one unit per file)
+  downloads-sort cleanup    old installers to the trash (downloads-sort-cleanup.service)
+  downloads-sort baseline   mark everything that is there now as known (install.fish)
+  downloads-sort base       print the base folder (install.fish)
+
+Python standard library only. Nothing is ever deleted or overwritten. See README.md.
+"""
+import argparse
+import configparser
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+CONFIG = Path.home() / ".config/downloads-sort/config"
+SEEN = Path.home() / ".local/state/downloads-sort/seen"
+UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
+STABLE_CHECKS = 2  # so many checks, one second apart, without a change: the file is complete
+
+
+def log(text, unit="downloads-sort.service"):
+    """To the journal under `unit`, so that `journalctl --user -u downloads-sort` also shows what
+    the ask units (one per file) did. In a terminal: to stderr."""
+    if not sys.stderr.isatty():
+        line = " ".join(text.splitlines())
+        fields = f"MESSAGE={line}\nPRIORITY=6\nSYSLOG_IDENTIFIER=downloads-sort\nUSER_UNIT={unit}\n"
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(fields.encode(errors="replace"), "/run/systemd/journal/socket")
+            return
+        except OSError:
+            pass
+    print(text.encode(errors="replace").decode(), file=sys.stderr)
+
+
+class Config:
+    def __init__(self, path):
+        parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+        parser.optionxform = str  # folder names keep their capitals
+        with open(path, encoding="utf-8") as f:
+            parser.read_file(f)
+        settings = parser["settings"]
+        self.base = Path(settings["base"]).expanduser()
+        if not self.base.is_absolute():
+            raise ValueError("base must be an absolute path or start with ~")
+        self.keep_days = settings.getint("keep_days")
+        self.ask_seconds = settings.getint("ask_seconds", 30)
+        self.installers = settings.get("installers", "Installer")
+        if self.keep_days is None or self.keep_days < 1 or self.ask_seconds < 1:
+            raise ValueError("keep_days and ask_seconds must be 1 or more")
+        self.folders = {}  # extension -> folder
+        for folder, extensions in parser["folders"].items():
+            self.check_folder(folder)
+            for ext in extensions.split():
+                self.folders.setdefault("." + ext.lower().lstrip("."), folder)
+        self.check_folder(self.installers)
+
+    @staticmethod
+    def check_folder(name):
+        if not name or "/" in name or name.startswith("."):
+            raise ValueError(f"not a plain folder name: {name!r}")
+
+    def folder_for(self, name):
+        return self.folders.get(os.path.splitext(name)[1].lower())
+
+
+# --- known files: one name per line, only names that are still in the folder -------------------
+
+def escape(name):
+    return name.replace("\\", "\\\\").replace("\n", "\\n")
+
+
+def read_seen(path):
+    try:
+        return set(path.read_text(encoding="utf-8", errors="surrogateescape").split("\n")) - {""}
+    except FileNotFoundError:
+        return set()
+
+
+def write_seen(path, seen):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(path.name + ".new")
+    new.write_text("".join(f"{n}\n" for n in sorted(seen)), encoding="utf-8", errors="surrogateescape")
+    new.replace(path)
+
+
+def files_in(folder):
+    """name -> stat of the plain, visible files directly in `folder`."""
+    found = {}
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            try:
+                if not entry.name.startswith(".") and entry.is_file(follow_symlinks=False):
+                    found[entry.name] = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                pass  # gone in between
+    return found
+
+
+# --- scan -------------------------------------------------------------------------------------
+
+def scan(config, args):
+    """Runs until the folder has been quiet for a moment: systemd does not see changes that happen
+    while the service is running."""
+    seen = read_seen(args.seen)
+    waiting = {}  # name -> (size and mtime, checks without a change)
+    quiet = 0
+    while quiet < STABLE_CHECKS:
+        files = files_in(config.base)
+        known = seen & {escape(n) for n in files}  # a name that went away may come again
+        waiting_now = {}
+        for name, stat in files.items():
+            if (escape(name) in known or not config.folder_for(name)
+                    or name.lower().endswith(UNFINISHED) or name + ".part" in files
+                    or stat.st_size == 0):  # Firefox holds the name with an empty file meanwhile
+                continue
+            state = (stat.st_size, stat.st_mtime_ns)
+            before, checks = waiting.get(name, (None, 0))
+            checks = checks + 1 if state == before else 0
+            if checks < STABLE_CHECKS:
+                waiting_now[name] = (state, checks)
+                continue
+            known.add(escape(name))
+            write_seen(args.seen, known)  # before asking: never ask twice
+            start_ask(config.base / name, args)
+        waiting = waiting_now
+        if known != seen:
+            seen = known
+            write_seen(args.seen, seen)
+        quiet = 0 if waiting else quiet + 1
+        time.sleep(1)
+
+
+def start_ask(path, args):
+    """Each question waits in a unit of its own, so none holds up the others or the scan."""
+    result = subprocess.run(
+        ["systemd-run", "--user", "--collect", "--quiet",
+         f"--unit=downloads-sort-ask-{uuid.uuid4().hex[:12]}", "--description=Downloads: suggestion",
+         "--", os.path.abspath(__file__), "--config", str(args.config), "ask", str(path)])
+    if result.returncode:
+        log(f"could not start the suggestion for {path.name}")
+
+
+# --- ask --------------------------------------------------------------------------------------
+
+def notify(summary, body="", *options, **popen):
+    return subprocess.run(
+        ["notify-send", "--app-name=Downloads", "--icon=folder-download",
+         "--app-icon=folder-download", *options, "--",
+         summary, body], text=True, errors="replace", **popen)
+
+
+def ask(config, args):
+    path = Path(args.file)
+    folder = config.folder_for(path.name)
+    if not folder or not path.is_file():
+        return
+    log(f"suggested: {path.name} -> {folder}")
+    read_fd, write_fd = os.pipe()  # the token lets Dolphin come to the front
+    answer = notify(f"{path.name} → {folder}", "",
+                    f"--expire-time={config.ask_seconds * 1000}",
+                    "--action=default=Ordner öffnen", "--action=move=Verschieben",
+                    "--action=leave=Liegen lassen", f"--activation-token-fd={write_fd}",
+                    stdout=subprocess.PIPE, pass_fds=(write_fd,))
+    os.close(write_fd)
+    with os.fdopen(read_fd) as f:
+        token = f.read().strip()
+    choice = answer.stdout.strip()
+    if answer.returncode:
+        log(f"notify-send failed ({answer.returncode}) for {path.name}")
+        sys.exit(1)
+    if choice == "move":
+        try:
+            target = move(path, config.base / folder, fresh=folder == config.installers)
+        except OSError as e:
+            log(f"not moved: {path.name}: {e}")
+            notify("Nicht verschoben", path.name)
+            sys.exit(1)
+        log(f"moved: {path.name} -> {folder}/{target.name}")
+    elif choice == "default":
+        log(f"opened the folder: {path.name}")
+        show_in_dolphin(path, token)
+    else:
+        log(f"left alone: {path.name}")
+
+
+def show_in_dolphin(path, token):
+    # Over D-Bus, so Dolphin does not end together with this unit.
+    subprocess.run(
+        ["gdbus", "call", "--session", "-d", "org.freedesktop.FileManager1",
+         "-o", "/org/freedesktop/FileManager1", "-m", "org.freedesktop.FileManager1.ShowItems",
+         f"['{path.as_uri()}']", token], stdout=subprocess.DEVNULL)
+
+
+def move(path, folder, fresh=False):
+    """Moves `path` into `folder`, as `name (2).ext` if the name is taken. Never overwrites."""
+    folder.mkdir(exist_ok=True)
+    stem, ext = os.path.splitext(path.name)
+    if stem.lower().endswith(".tar"):
+        stem, ext = stem[:-4], stem[-4:] + ext
+    number = 1
+    while True:
+        target = folder / (path.name if number == 1 else f"{stem} ({number}){ext}")
+        try:
+            # creating it reserves the name; the move then replaces this empty file, no other
+            os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            break
+        except FileExistsError:
+            number += 1
+    try:
+        shutil.move(path, target)
+    except OSError:
+        if path.exists():
+            target.unlink(missing_ok=True)
+        raise
+    if fresh:  # the days until the trash count from now, not from the date the server sent
+        os.utime(target)
+    return target
+
+
+# --- cleanup ----------------------------------------------------------------------------------
+
+def cleanup(config, args):
+    unit = "downloads-sort-cleanup.service"
+    folder = config.base / config.installers
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    limit = time.time() - config.keep_days * 86400
+    moved = failed = 0
+    for name, stat in sorted(files_in(folder).items()):
+        if stat.st_mtime >= limit:
+            continue
+        path = folder / name
+        subprocess.run(["kioclient", "--noninteractive", "move", path.as_uri(), "trash:/"],
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, stdin=subprocess.DEVNULL)
+        if path.exists():
+            failed += 1
+            log(f"not moved to the trash: {name}", unit)
+        else:
+            moved += 1
+            log(f"to the trash: {name}", unit)
+    if moved:
+        notify(f"{moved} Installer in den Papierkorb gelegt", f"Älter als {config.keep_days} Tage")
+    if failed:
+        sys.exit(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="downloads-sort")
+    parser.add_argument("--config", type=Path, default=CONFIG)
+    parser.add_argument("--seen", type=Path, default=SEEN)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("scan", "cleanup", "baseline", "base"):
+        commands.add_parser(name)
+    commands.add_parser("ask").add_argument("file")
+    args = parser.parse_args()
+    try:
+        config = Config(args.config)
+    except (OSError, KeyError, ValueError, configparser.Error) as e:
+        sys.exit(f"downloads-sort: {args.config}: {e}")
+    if args.command == "base":
+        print(config.base)
+        return
+    if not config.base.is_dir():
+        sys.exit(f"downloads-sort: no such folder: {config.base}")
+    if args.command == "baseline":
+        write_seen(args.seen, {escape(n) for n in files_in(config.base)})
+    else:
+        {"scan": scan, "ask": ask, "cleanup": cleanup}[args.command](config, args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+[Unit]
+Description=Downloads: old installers to the trash
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/downloads-sort cleanup

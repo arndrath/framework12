@@ -1,0 +1,8 @@
+[Unit]
+Description=Downloads: suggest a folder for new files
+# One run per change is normal, also many in a row.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/downloads-sort scan

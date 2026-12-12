@@ -1,0 +1,19 @@
+# downloads-sort: copied to ~/.config/downloads-sort/config by install.fish (never overwritten).
+# Changes count from the next download on. After a change of "base": run install.fish again.
+
+[settings]
+# The watched folder; the folders below are created in it when needed.
+base = ~/Downloads
+# Files in the installer folder older than this many days go to the trash.
+keep_days = 14
+installers = Installer
+# So long a suggestion stays on the screen. Not answered = left alone.
+ask_seconds = 30
+
+# folder = extensions (capitals do not matter; an extension listed twice goes to the first folder)
+[folders]
+Installer = .rpm .AppImage .flatpakref .flatpakrepo .iso .run .deb .sh
+3D = .stl .3mf .step .stp .obj .gcode .blend
+Bilder = .png .jpg .jpeg .webp .gif .svg .heic .avif .kra
+Dokumente = .pdf .odt .ods .odp .docx .xlsx .pptx .txt .md .csv
+Archive = .zip .tar .gz .xz .zst .7z .rar
