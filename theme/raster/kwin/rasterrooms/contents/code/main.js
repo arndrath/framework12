@@ -966,6 +966,41 @@ function watchRoot() {
     r.absoluteGeometryChanged.connect(() => refit.start());
 }
 
+// The free paper changes when a side or a bar comes, goes or changes its width. KWin has no
+// signal for that a script can use, and its tiles are not reliably told at once: so after any
+// such event the area is looked at a few times (layer-shell surfaces take their zone a moment
+// after they appear). A change: the minimap hears of it at once, the tiles are built again.
+let lastArea = "";
+let areaTries = 0;
+const areaTimer = new QTimer();
+areaTimer.interval = 60;
+areaTimer.timeout.connect(() => {
+    areaCheck();
+    if (--areaTries <= 0) areaTimer.stop();
+});
+function areaCheck() {
+    const a = area();
+    const key = [a.x, a.y, a.width, a.height].join(",");
+    if (key === lastArea) return;
+    lastArea = key;
+    report(true);
+    refit.start();
+}
+function areaSoon() {
+    areaCheck();
+    areaTries = 10;                                      // 0.6 s
+    areaTimer.start();
+}
+function watchEdge(w) {
+    // the bars and the right side (kitty is a normal window there): their size changes the area
+    if (w.normalWindow && w.resourceClass !== "kitty") return;
+    w.frameGeometryChanged.connect(areaSoon);
+    if (w.hiddenChanged) w.hiddenChanged.connect(areaSoon);   // kitty's panel hides, not closes
+}
+workspace.windowAdded.connect(w => { watchEdge(w); areaSoon(); });
+workspace.windowRemoved.connect(areaSoon);
+for (const w of workspace.windowList()) watchEdge(w);
+
 // KWin does not move the windows of a desktop that is not shown into their tiles: build again
 // when the rooms desktop comes.
 workspace.currentDesktopChanged.connect(() => {
