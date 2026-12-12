@@ -1,0 +1,13 @@
+[Unit]
+Description=Local AI (llama-server, only on 127.0.0.1)
+
+[Service]
+# Router mode: no model at the start, the first request loads it.
+# --offline: no downloads; --cors-origins localhost: web pages in the browser cannot use the server.
+ExecStart=%h/.local/share/local-ai/bin/llama-server --host 127.0.0.1 --port @PORT@ --models-dir %h/.local/share/local-ai/models --models-preset %h/.config/local-ai/models.ini --models-max 1 --offline --cors-origins localhost
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
