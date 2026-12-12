@@ -2,7 +2,7 @@
 //
 // A miniature to scale of how the free paper of the rooms desktop is divided: each docked
 // window is a field with its program's icon and its title, the rest is free paper. Only on the
-// rooms desktop, only when something is docked. Where you are: the room that is zoomed into
+// rooms desktop, when there is a window on it. Where you are: the room that is zoomed into
 // has a bright finder frame, the rest of the minimap is dimmed (it follows keys and pinch, the
 // script reports every change). The active window's title is bright.
 //   hover a field            the window's live preview right of the bar; minimise and close
@@ -47,7 +47,9 @@ Item {
     readonly property var rooms: rasterLeft.rooms
     readonly property var fields: rooms.fields || []
     readonly property var dividers: rooms.dividers || []
-    readonly property bool shown: rooms.enabled === true && rooms.desktop === bar.desktop && fields.length > 0
+    // on the rooms desktop as soon as there is a window on it, docked or floating
+    readonly property bool shown: rooms.enabled === true && rooms.desktop === bar.desktop
+                                  && (fields.length > 0 || (rooms.floating || []).length > 0)
     readonly property real ratio: rooms.area && rooms.area.width > 0 ? rooms.area.height / rooms.area.width : 0.75
     readonly property int grip: 4                // px either side of a divider that take it
 
