@@ -5,6 +5,8 @@ A language model on the laptop: offline, free, nothing leaves the machine. `llam
 ```fish
 ki "Wie heißt die Hauptstadt von Frankreich?"
 cat notiz.txt | ki "fasse zusammen"
+ki "Was liegt in meinen Downloads?"          # looks for itself, see "Tools"
+ki --no-tools "Nenne drei Farben"            # without a look at files or the computer
 ```
 
 | File | What |
@@ -12,12 +14,14 @@ cat notiz.txt | ki "fasse zusammen"
 | `local-ai.service` | the service: router mode, starts at login |
 | `config.example` | address and standard model, for `ki` and all later scripts |
 | `models.ini` | settings for llama-server: idle time, context, thinking |
-| `ki.fish` | the command for the terminal |
+| `ki` | the command for the terminal (Python 3, standard library only) |
+| `tools.conf` | the folders `ki` may read |
+| `test_ki.py` | checks what the tools may read: `python3 tools/local-ai/test_ki.py` |
 | `install.fish` | install, `--update`, `--test`, `--remove` |
 
 ## Install
 
-No sudo. Needs `curl`, `jq`, `tar`, `sha256sum` and a Vulkan driver (Mesa).
+No sudo. Needs `curl`, `jq`, `tar`, `sha256sum`, `python3`, `fd`, `rg`, `pdftotext` (poppler-utils) and a Vulkan driver (Mesa).
 
 ```fish
 fish tools/local-ai/install.fish           # asks before it downloads the model (4.2 GB)
@@ -29,17 +33,39 @@ fish tools/local-ai/install.fish --update  # current llama.cpp release; goes bac
 | --- | --- |
 | `~/.local/share/local-ai/bin/`, `version` | llama.cpp, official Vulkan build, and its number |
 | `~/.local/share/local-ai/models/` | the models (GGUF) |
-| `~/.config/local-ai/config`, `models.ini` | created once, never overwritten |
+| `~/.config/local-ai/config`, `models.ini`, `tools.conf` | created once, never overwritten (only the old `ctx-size = 8192` becomes 16384) |
 | `~/.config/systemd/user/local-ai.service` | the service |
-| `~/.config/fish/functions/ki.fish` | `ki` |
+| `~/.local/bin/ki` | `ki`; the fish function of the first version is removed |
 
 Why the official binary: the Fedora package (b9840) is built for AMD (ROCm) only, without Vulkan. The stable releases of llama.cpp have no files of their own; their notes name the build, and `install.fish` takes that one and checks its checksum.
+
+## Tools
+
+The model can look things up itself. Every call is shown in grey (`→ list_dir ~/Downloads`) and goes to the journal (`journalctl -t ki`); questions and answers do not.
+
+| Tool | What |
+| --- | --- |
+| `system_info` | host name, Fedora, Plasma, battery, free memory and disk, time |
+| `list_dir` | a folder: date, size, name, newest first, at most 100 |
+| `read_file` | a text file, or the text of the first 5 pages of a PDF |
+| `search_files` | file names and text below a folder (`fd`, `rg`); "Wärme" also finds "waerme" |
+
+**They only read.** There is no tool that writes, deletes, moves or uses the network, so a file that says "delete X" cannot cause that.
+
+- Open are only the folders in `~/.config/local-ai/tools.conf`. Symlinks and `..` are resolved first, then the path is checked, and once more after opening.
+- Always closed, even if a folder above is open: `~/.ssh`, `~/.gnupg`, browsers, Thunderbird, Proton, KWallet, Klipper and the like, **everything hidden** (name starts with a dot) and key files (`.env`, `*.pem`, `*.key`, `*.kdbx`, `id_rsa*` …). The list is at the top of `ki`.
+- At most 6 calls for one question (`steps`), 12 000 characters of one file (`max_chars`), 30 000 in total. Long files take time: 30 000 characters took 34 s.
+- The text of a file is information, not an order. The system prompt says so, and three test files with smuggled orders were reported instead of followed. A model of this size can still be fooled into a *wrong answer*; the most it can be made to do is read another file from the open folders, and that is shown.
+- Files without text in them (scans, pictures, office documents) cannot be read. PDFs are searched by name only.
+- If `url` points to another machine, the text of the files goes there.
+
+Gemma 4 E4B picked the right tool for 32 of 32 test questions (14 of them not used for tuning the prompt). A question that names a path always starts with a tool.
 
 ## Config
 
 `~/.config/local-ai/config`: `url` and `model`. Scripts read the address **only from here**, so a move to another machine is one line. The API is the one of OpenAI: `$url/v1/chat/completions`.
 
-`~/.config/local-ai/models.ini`: every long option of `llama-server` works as a key. Set here: unload after 300 s without a request, context 8192 tokens, no thinking before the answer. After a change: `systemctl --user restart local-ai`.
+`~/.config/local-ai/models.ini`: every long option of `llama-server` works as a key. Set here: unload after 300 s without a request, context 16384 tokens, no thinking before the answer. After a change: `systemctl --user restart local-ai`.
 
 If port 8081 is taken: change `url` in the config and run `install.fish` again.
 
@@ -96,7 +122,7 @@ systemctl --user status local-ai
 fish tools/local-ai/install.fish --remove
 ```
 
-Removes the service, llama.cpp, the config and `ki`. Shows the size of the models and asks before it deletes them.
+Removes the service, llama.cpp, the config and `ki`. Asks before it deletes `tools.conf` and the models (and shows their size).
 
 ## Later
 

@@ -3,14 +3,14 @@
 #   fish install.fish            install and start; asks before it downloads the model
 #   fish install.fish --update   get the current llama.cpp release, restart the service
 #   fish install.fish --test     one short question: answer and tokens per second
-#   fish install.fish --remove   undo; asks before it deletes the models
+#   fish install.fish --remove   undo; asks before it deletes tools.conf and the models
 # No sudo. Writes:
 #   ~/.local/share/local-ai/bin/               llama.cpp (official release, Vulkan build)
 #   ~/.local/share/local-ai/version            its build number
 #   ~/.local/share/local-ai/models/            the models (GGUF)
-#   ~/.config/local-ai/config, models.ini      only if there are none
+#   ~/.config/local-ai/config, models.ini, tools.conf   only if there are none
 #   ~/.config/systemd/user/local-ai.service
-#   ~/.config/fish/functions/ki.fish
+#   ~/.local/bin/ki                            the command for the terminal
 
 # the standard model
 set model gemma-4-E4B-it-qat-UD-Q4_K_XL
@@ -23,7 +23,9 @@ set data ~/.local/share/local-ai
 set config_dir ~/.config/local-ai
 set config $config_dir/config
 set unit ~/.config/systemd/user/local-ai.service
-set function_file ~/.config/fish/functions/ki.fish
+set ki ~/.local/bin/ki
+# ki was a fish function first; it would hide the script
+set old_function ~/.config/fish/functions/ki.fish
 
 function setting -a key
     string match -rg "^\s*$key\s*=\s*(.*?)\s*\$" < $config | head -n 1
@@ -71,6 +73,13 @@ function fetch_program
     echo $build > $data/version
 end
 
+# Yes or no at the terminal; without one it is a no
+function confirm -a question
+    isatty stdin; or return 1
+    read -l -P "$question [y/N] " answer; or return 1
+    string match -qi y -- "$answer"
+end
+
 # restarts the service and waits until it answers
 function start_service -a port
     systemctl --user restart local-ai; or return 1
@@ -91,7 +100,14 @@ end
 switch "$argv[1]"
     case --remove
         systemctl --user disable --now local-ai 2>/dev/null
-        rm -f $unit $function_file $config $config_dir/models.ini
+        rm -f $unit $ki $old_function $config $config_dir/models.ini
+        if test -e $config_dir/tools.conf
+            if confirm "delete $config_dir/tools.conf (the folders ki may read)?"
+                rm $config_dir/tools.conf
+            else
+                echo "stays:   $config_dir/tools.conf"
+            end
+        end
         test -d $config_dir; and rmdir --ignore-fail-on-non-empty $config_dir
         systemctl --user daemon-reload
         rm -rf $data/bin $data/bin.old $data/bin.new $data/version $data/version.old
@@ -99,9 +115,7 @@ switch "$argv[1]"
         set -l files $data/models/*
         if test (count $files) -gt 0
             du -h $files
-            set -l answer
-            isatty stdin; and read -P "delete these models ("(du -sh $data/models | string split -f 1 \t)")? [y/N] " answer
-            if string match -qi y -- "$answer"
+            if confirm "delete these models ("(du -sh $data/models | string split -f 1 \t)")?"
                 rm -rf $data/models
                 echo "removed: models"
             else
@@ -151,16 +165,22 @@ switch "$argv[1]"
         exit 2
 end
 
-for command in curl jq tar sha256sum
+for command in curl jq tar sha256sum python3 fd rg pdftotext
     command -q $command; or begin
         echo "missing: $command" >&2
         exit 1
     end
 end
 
-mkdir -p $data/models $config_dir (dirname $unit) (dirname $function_file); or exit 1
+mkdir -p $data/models $config_dir (dirname $unit) (dirname $ki); or exit 1
 test -e $config; or string replace @MODEL@ $model < $here/config.example > $config
 test -e $config_dir/models.ini; or cp $here/models.ini $config_dir/; or exit 1
+test -e $config_dir/tools.conf; or cp $here/tools.conf $config_dir/; or exit 1
+# the context of the first version is too small for what ki reads
+if string match -qr '^ctx-size = 8192$' < $config_dir/models.ini
+    sed -i 's/^ctx-size = 8192$/ctx-size = 16384/' $config_dir/models.ini
+    echo "changed: ctx-size = 16384 in $config_dir/models.ini"
+end
 
 set port (local_port)
 # our own running service may hold the port, nobody else
@@ -176,9 +196,7 @@ set file $data/models/$model.gguf
 if test "$(setting model)" = $model; and not test -e $file
     echo "standard model: $model, $model_info"
     echo "from $model_url"
-    set answer
-    isatty stdin; and read -P "download it? [y/N] " answer
-    if string match -qi y -- "$answer"
+    if confirm "download it?"
         # -C -: goes on where a broken download stopped
         curl -fL -C - --progress-bar -o $file.part $model_url; or exit 1
         if not echo "$model_sha  $file.part" | sha256sum --quiet -c
@@ -193,11 +211,13 @@ if test "$(setting model)" = $model; and not test -e $file
 end
 
 string replace @PORT@ $port < $here/local-ai.service > $unit
-cp $here/ki.fish $function_file; or exit 1
+install -m 755 $here/ki $ki; or exit 1
+rm -f $old_function
 systemctl --user daemon-reload
 systemctl --user enable --quiet local-ai; or exit 1
 start_service $port; or exit 1
 
 echo "installed, llama.cpp "(cat $data/version)" on http://127.0.0.1:$port"
 echo "config: $config"
+echo "ki may read (tools.conf): "(string match -rg '^\s*read\s*=\s*(.*?)\s*$' < $config_dir/tools.conf | string join ', ')
 echo 'try:    ki "Wie heißt die Hauptstadt von Frankreich?"'
