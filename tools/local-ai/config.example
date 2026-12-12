@@ -1,0 +1,8 @@
+# local-ai: copied to ~/.config/local-ai/config by install.fish (never overwritten).
+# Every script reads the address only from here. Moving to another machine = change "url".
+
+# The port of a 127.0.0.1 address is also the port of the local service;
+# after a change of the port: run install.fish again.
+url = http://127.0.0.1:8081
+# File name in ~/.local/share/local-ai/models/ without .gguf
+model = @MODEL@
