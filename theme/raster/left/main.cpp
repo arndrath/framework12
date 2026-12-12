@@ -95,6 +95,8 @@
 #include <QQuickView>
 #include <QScreen>
 #include <QIcon>
+#include <QDirIterator>
+#include <QDir>
 #include <QHash>
 #include <QSettings>
 #include <QStandardPaths>
@@ -380,6 +382,31 @@ public:
     }
 
     // A program's name from its desktop file id ("firefox" -> "Firefox"), for the media widget.
+    // A program's icon name from its desktop file (the theme's, monochrome in YAMIS), evened out
+    // like the tools' icons; empty: none found.
+    Q_INVOKABLE QString appIcon(const QString &desktopId) const
+    {
+        const QString path = desktopPath(desktopId);
+        const QString icon = path.isEmpty() ? desktopId : KDesktopFile(path).readIcon();
+        // only an icon the theme itself draws: one from elsewhere (hicolor) is in colour and
+        // would show as a filled square when drawn as a mask; then a plain program icon
+        if (!icon.isEmpty() && inTheme(icon)) return evenIcon(icon);
+        return inTheme(QStringLiteral("application-x-executable")) ? QStringLiteral("application-x-executable") : QString();
+    }
+    static bool inTheme(const QString &name)
+    {
+        static QHash<QString, bool> known;
+        const auto it = known.constFind(name);
+        if (it != known.constEnd()) return *it;
+        bool found = false;
+        for (const QString &base : QIcon::themeSearchPaths()) {
+            QDirIterator files(base + QLatin1Char('/') + QIcon::themeName(), {name + QStringLiteral(".svg"), name + QStringLiteral(".png")},
+                               QDir::Files, QDirIterator::Subdirectories);
+            if (files.hasNext()) { found = true; break; }
+        }
+        known.insert(name, found);
+        return found;
+    }
     Q_INVOKABLE QString appName(const QString &desktopId) const
     {
         if (desktopId.isEmpty()) return QString();
@@ -647,7 +674,11 @@ public Q_SLOTS:
 
     Q_SCRIPTABLE void setRooms(const QString &json)
     {
-        const QVariantMap r = QJsonDocument::fromJson(json.toUtf8()).object().toVariantMap();
+        QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+        // no nulls (zoom: null): the property is also on D-Bus, which cannot carry them (a
+        // GetAll would abort the bar); in QML a missing key reads the same
+        for (auto it = o.begin(); it != o.end();) it = it->isNull() ? o.erase(it) : it + 1;
+        const QVariantMap r = o.toVariantMap();
         if (r == m_rooms) return;
         m_rooms = r;
         Q_EMIT roomsChanged();
