@@ -71,6 +71,8 @@ Item {
     property var marked: []
     function isMarked(id) { return marked.indexOf(id) >= 0 }
     readonly property bool group: marked.length >= 2
+    // a row in the list below is hovered: everything but its window dims
+    function listFocus(id) { return bar.hoverFromList && bar.hoveredWin !== "" && bar.hoveredWin !== id }
     readonly property var only: rooms.only || []        // a selection shown: the other fields dim
     function toggleMark(id) { marked = isMarked(id) ? marked.filter(m => m !== id) : marked.concat([id]) }
     onFieldsChanged: if (marked.length) marked = marked.filter(id => fields.some(f => f.id === id))
@@ -123,11 +125,12 @@ Item {
                     border.width: (field.lit || active ? 2 : 1) / bar.dpr
                     border.color: field.lit || active ? field.colour : bar.quieter
                 }
-                // a selection shown and this one not in it: dim
+                // a selection shown and this one not in it, or a row below hovered that is not
+                // this window: dim
                 Rectangle {
                     anchors.fill: parent
                     z: 1
-                    visible: map.only.length > 0 && map.only.indexOf(field.f.id) < 0
+                    visible: (map.only.length > 0 && map.only.indexOf(field.f.id) < 0) || map.listFocus(field.f.id)
                     color: Qt.rgba(0, 0, 0, 0.6)
                 }
                 // selected: a bright line inside
@@ -301,7 +304,7 @@ Item {
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
-                opacity: held ? 0.4 : 1
+                opacity: held || map.listFocus(modelData.id) ? 0.4 : 1
                 Rectangle {
                     anchors.fill: parent
                     visible: layer.front
