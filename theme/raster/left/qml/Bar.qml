@@ -260,22 +260,27 @@ Rectangle {
         height: root.rowHeight
 
         // the window's colour: a 3 px stripe before the row (left of the text, clear of the
-        // active line at the bar's edge)
+        // active line at the bar's edge); minimised, the stripe is dotted (there but not
+        // visible). Without a colour, minimised rows keep the grey dots at the edge.
+        readonly property bool coloured: entry.stripe.a > 0
         Rectangle {
-            visible: entry.stripe.a > 0
+            visible: entry.coloured && !entry.minimized
             x: root.pad - root.unit / 2 - root.stripe
             width: root.stripe; height: entry.height - 4
             anchors.verticalCenter: parent.verticalCenter
             color: entry.stripe
         }
-        // dotted = there but not visible (minimised)
         Column {
             visible: entry.minimized
-            x: entry.indent; spacing: 2
+            x: entry.coloured ? root.pad - root.unit / 2 - root.stripe : entry.indent
+            spacing: entry.coloured ? root.stripe / 2 : 2
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: Math.floor(entry.height / 4)
-                Rectangle { width: 2; height: 2; color: entry.quietHere }
+                model: entry.coloured ? Math.floor((entry.height - 4) / (1.5 * root.stripe)) : Math.floor(entry.height / 4)
+                Rectangle {
+                    width: entry.coloured ? root.stripe : 2; height: width
+                    color: entry.coloured ? entry.stripe : entry.quietHere
+                }
             }
         }
         Kirigami.Icon {
