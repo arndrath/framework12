@@ -1196,7 +1196,8 @@ reportTimer.timeout.connect(() => report());
 function reportSoon() { reportTimer.start(); }
 if (workspace.stackingOrderChanged) workspace.stackingOrderChanged.connect(reportSoon);
 
-workspace.windowAdded.connect(hook);
+workspace.windowAdded.connect(w => { hook(w); reportSoon(); });
+workspace.windowActivated.connect(() => reportSoon());   // in front / behind changes
 workspace.windowRemoved.connect(w => {
     reportSoon();
     hooked.delete(w);

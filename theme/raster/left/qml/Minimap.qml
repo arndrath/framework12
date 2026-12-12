@@ -118,8 +118,10 @@ Item {
                     color: "#000000"
                     // lit (hovered here or its row below, or its program at the top): a frame in
                     // the window's colour, as a design tool outlines what is under the pointer
-                    border.width: (field.lit ? 2 : 1) / bar.dpr
-                    border.color: field.lit ? field.colour : bar.quieter
+                    // the active window (also the one just moved) keeps its colour
+                    readonly property bool active: field.win !== null && field.win.active === true
+                    border.width: (field.lit || active ? 2 : 1) / bar.dpr
+                    border.color: field.lit || active ? field.colour : bar.quieter
                 }
                 // a selection shown and this one not in it: dim
                 Rectangle {
@@ -305,7 +307,7 @@ Item {
                     visible: layer.front
                     color: "transparent"
                     border.width: (layer.lit ? 2 : 1) / bar.dpr
-                    border.color: layer.lit ? layer.colour : layer.depth === 0 ? bar.quiet : bar.quieter
+                    border.color: layer.lit || (layer.win && layer.win.active) ? layer.colour : layer.depth === 0 ? bar.quiet : bar.quieter
                 }
                 // the label: black under icon and title, as wide as they need
                 Rectangle {
@@ -391,8 +393,10 @@ Item {
                     x: modelData.x * paper.width; y: modelData.y * paper.height
                     width: modelData.width * paper.width; height: modelData.height * paper.height
                     color: "#000000"
+                    // what is being moved: in its window's colour, so it is clear what is handled
+                    readonly property color colour: { const c = bar.colourOf(modelData.id); return c === "transparent" ? bar.ink : c }
                     border.width: (moving ? 2 : 1) / bar.dpr
-                    border.color: moving ? bar.ink : bar.quieter
+                    border.color: moving ? colour : bar.quieter
                     Text {
                         anchors { fill: parent; margins: 4 }
                         text: parent.win ? bar.shortTitle(parent.win.title, parent.win.appName) : ""
