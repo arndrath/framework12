@@ -1,0 +1,11 @@
+[Unit]
+Description=Downloads: watch for new files
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+PathChanged=@BASE@
+Unit=downloads-sort.service
+
+[Install]
+WantedBy=graphical-session.target

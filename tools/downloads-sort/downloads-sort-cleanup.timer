@@ -1,0 +1,12 @@
+[Unit]
+Description=Downloads: old installers to the trash, daily
+# With the desktop, not before: a run that was missed is made up for at login and shows a message.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=graphical-session.target
