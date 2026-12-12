@@ -11,21 +11,23 @@
 //                            once the time for a double click is over
 //   double click             that window alone (like Meta+Z); on the field shown alone: one
 //                            level out
-//   shift+click              marks a field (again: unmarks it); marked fields have a bright line
-//                            inside. A click on a marked one shows them together: they become
-//                            one room (where the first of them was) and the zoom goes there.
-//                            Dragging a marked one moves them all, as one room, to where it is
-//                            dropped (an edge of a field, or of the whole); they stay a room.
-//                            A plain click elsewhere, or on free paper, unmarks them all.
-//   a free-floating maximised window lies over the fields, half see-through; a click on it
-//                            restores it
-//   middle click, or the close symbol: close the window; the minimise symbol: minimise it (its
-//                            place goes to its neighbours, it is listed under the minimap)
+//   right click (tablet: long press): selects a field, again: unselects it (a bright line
+//                            inside). "Show selection (n)" under the minimap: only the selected
+//                            windows, in the arrangement they have among each other; nothing in
+//                            the rooms changes (out: everything as before; the other fields dim).
+//                            Dragging a selected field moves them all, as one room, to the edge
+//                            of another field; they stay a room. A plain click elsewhere, or on
+//                            free paper, unselects them all.
+//   free-floating windows lie over the fields where they are, as layers: back to front, the
+//                            front one paper-light, the ones behind darker grey. A click brings
+//                            one to the front (a maximised one: restores it)
+//   window colours (design system): a 3 px stripe at the left of each field and layer, the
+//                            same as before the window's row in the list; hovering a row lights
+//                            its field or layer here, and the other way round
 //   hover a program at the top: its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto the middle of another: the two change places; onto its edge: docks it
 //                            there, on that side (a light half shows which side)
-//   drag a field to the outer edge of the fields: it docks next to everything on that side
 //   drag a field out of the minimap: it floats again, where it was before it docked
 //   drag a divider (the line between two fields): both sides change, live
 // The right side (terminal), when it is open, is a field of its own at the right: only to keep
@@ -49,7 +51,7 @@ Item {
 
     visible: shown
     width: parent ? parent.width : 0
-    height: shown ? paper.height : 0
+    height: shown ? paper.height + (map.marked.length > 0 || drag.outside ? bar.rowHeight : 0) : 0
 
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
     // the divider at a point of the paper (px), or null
@@ -66,16 +68,10 @@ Item {
     // marked fields (window ids); fields that went are unmarked
     property var marked: []
     function isMarked(id) { return marked.indexOf(id) >= 0 }
+    readonly property bool group: marked.length >= 2
+    readonly property var only: rooms.only || []        // a selection shown: the other fields dim
     function toggleMark(id) { marked = isMarked(id) ? marked.filter(m => m !== id) : marked.concat([id]) }
     onFieldsChanged: if (marked.length) marked = marked.filter(id => fields.some(f => f.id === id))
-    readonly property bool group: marked.length >= 2
-    // the outer edge of all fields (paper parts): docking next to everything
-    readonly property var whole: {
-        if (!fields.length) return null
-        const x0 = Math.min(...fields.map(f => f.x)), y0 = Math.min(...fields.map(f => f.y))
-        const x1 = Math.max(...fields.map(f => f.x + f.width)), y1 = Math.max(...fields.map(f => f.y + f.height))
-        return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
-    }
 
     // the paper, to scale
     Rectangle {
@@ -86,6 +82,7 @@ Item {
         color: "#1a1a1a"
 
         // free paper: everything
+        clip: true
         MouseArea {
             anchors.fill: parent
             onClicked: { map.marked = []; rasterLeft.roomsRequest({ op: "all" }) }
@@ -101,8 +98,12 @@ Item {
                 readonly property bool marked: map.isMarked(f.id)
                 readonly property bool held: drag.moved && (drag.id === f.id || (drag.group && marked))
                 readonly property bool hovered: area.containsMouse || closeArea.containsMouse || minArea.containsMouse
+                onHoveredChanged: {
+                    if (hovered) bar.hoveredWin = f.id
+                    else if (bar.hoveredWin === f.id) bar.hoveredWin = ""
+                }
                 // the fields of the program under the pointer at the top: the line bright
-                readonly property bool lit: hovered || (win !== null && win.app !== "" && win.app === bar.hoveredApp)
+                readonly property bool lit: hovered || bar.hoveredWin === f.id || (win !== null && win.app !== "" && win.app === bar.hoveredApp)
                 readonly property bool roomy: width >= 3 * bar.iconSize + 16 && height >= bar.iconSize + 8
                 x: f.x * paper.width; y: f.y * paper.height
                 width: f.width * paper.width; height: f.height * paper.height
@@ -115,7 +116,19 @@ Item {
                     border.width: (field.lit ? 2 : 1) / bar.dpr
                     border.color: field.lit ? bar.ink : bar.quieter
                 }
-                // marked: a bright line inside
+                // the window's colour: a stripe at the left edge
+                Rectangle {
+                    x: 0; width: bar.stripe; height: parent.height
+                    color: bar.colourOf(field.f.id)
+                }
+                // a selection shown and this one not in it: dim
+                Rectangle {
+                    anchors.fill: parent
+                    z: 1
+                    visible: map.only.length > 0 && map.only.indexOf(field.f.id) < 0
+                    color: Qt.rgba(0, 0, 0, 0.6)
+                }
+                // selected: a bright line inside
                 Rectangle {
                     anchors { fill: parent; margins: 3 }
                     visible: field.marked
@@ -127,7 +140,7 @@ Item {
                 // and, on the right, the place of the close symbol; the title under it
                 Kirigami.Icon {
                     id: fieldIcon
-                    x: 4; y: 4
+                    x: 4 + bar.stripe; y: 4
                     width: bar.iconSize; height: bar.iconSize
                     visible: field.roomy && field.win !== null
                     source: field.win ? field.win.icon : ""
@@ -175,7 +188,14 @@ Item {
                     id: area
                     anchors.fill: parent
                     hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                    pressAndHoldInterval: 500
+                    // tablet: a long press selects (the press is not a drag or a click then)
+                    onPressAndHold: e => {
+                        if (e.button !== Qt.LeftButton || drag.moved || divide.active) return
+                        drag.cancel()
+                        map.toggleMark(field.f.id)
+                    }
                     cursorShape: !map.hoverDivider ? Qt.ArrowCursor : map.hoverDivider.dir === "h" ? Qt.SplitHCursor : Qt.SplitVCursor
                     function paperPoint(e) { return area.mapToItem(paper, e.x, e.y) }
                     // hover: the window's live preview right of the bar
@@ -194,7 +214,7 @@ Item {
                         const p = paperPoint(e)
                         const d = map.dividerAt(p.x, p.y)
                         if (d) { bar.noPreview(); divide.start(d); return }
-                        if (e.modifiers & Qt.ShiftModifier) { map.toggleMark(field.f.id); return }
+
                         drag.press(field.f.id, p)
                     }
                     onReleased: e => {
@@ -202,9 +222,12 @@ Item {
                         if (divide.active) divide.stop(); else drag.release()
                     }
                     onCanceled: { divide.stop(); drag.cancel() }
-                    onClicked: e => { if (e.button === Qt.MiddleButton && field.win) bar.closeWindow(field.win) }
+                    onClicked: e => {
+                        if (e.button === Qt.MiddleButton && field.win) bar.closeWindow(field.win)
+                        else if (e.button === Qt.RightButton) map.toggleMark(field.f.id)
+                    }
                     onDoubleClicked: e => {
-                        if (e.button !== Qt.LeftButton || map.hoverDivider || (e.modifiers & Qt.ShiftModifier)) return
+                        if (e.button !== Qt.LeftButton || map.hoverDivider) return
                         clickLater.stop()
                         map.marked = []
                         rasterLeft.roomsRequest({ op: "alone", win: field.f.id })
@@ -251,45 +274,61 @@ Item {
             }
         }
 
-        // Free-floating maximised windows: over everything, half see-through; a click restores.
+        // Free-floating windows: over the fields where they are, back to front. The front one
+        // paper-light, those behind it darker grey (depth without colour); the colour only as
+        // the stripe. A click brings one to the front; a maximised one is restored.
         Repeater {
-            model: map.rooms.over || []
+            model: map.rooms.floating || []
             delegate: Rectangle {
-                id: over
+                id: layer
                 required property var modelData
+                required property int index
                 readonly property var win: map.winOf(modelData.id)
+                readonly property int depth: (map.rooms.floating || []).length - 1 - index      // 0: front
+                readonly property var tones: ["#f4f4f2", "#b4b4b2", "#7a7a78", "#4a4a4a"]
+                readonly property bool lit: layerArea.containsMouse || bar.hoveredWin === modelData.id
+                readonly property bool light: depth < 2
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
-                color: Qt.rgba(0, 0, 0, 0.55)
-                border.width: (overArea.containsMouse ? 2 : 1) / bar.dpr
-                border.color: overArea.containsMouse ? bar.ink : bar.quiet
+                color: tones[Math.min(depth, tones.length - 1)]
+                border.width: (lit ? 2 : 1) / bar.dpr
+                border.color: lit ? (light ? "#111111" : bar.ink) : "#000000"
+                Rectangle {
+                    x: 0; width: bar.stripe; height: parent.height
+                    color: bar.colourOf(layer.modelData.id)
+                }
                 Kirigami.Icon {
-                    id: overIcon
-                    x: 4; y: 4
+                    id: layerIcon
+                    x: 4 + bar.stripe; y: 4
                     width: bar.iconSize; height: bar.iconSize
-                    visible: over.win !== null
-                    source: over.win ? over.win.icon : ""
+                    visible: layer.win !== null && layer.height >= bar.iconSize + 8
+                    source: layer.win ? layer.win.icon : ""
                     isMask: true
-                    color: bar.ink
+                    color: layerTitle.color
                 }
                 Text {
-                    anchors { left: parent.left; right: parent.right; top: overIcon.bottom; margins: 4 }
-                    text: over.win ? bar.shortTitle(over.win.title, over.win.appName) : ""
-                    color: bar.ink
+                    id: layerTitle
+                    anchors { left: parent.left; right: parent.right; top: layerIcon.visible ? layerIcon.bottom : parent.top
+                              margins: 4; leftMargin: 4 + bar.stripe }
+                    text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
+                    color: layer.light ? "#111111" : bar.ink
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     elide: Text.ElideRight
                 }
                 MouseArea {
-                    id: overArea
+                    id: layerArea
                     anchors.fill: parent
                     hoverEnabled: true
                     onContainsMouseChanged: {
-                        if (containsMouse && over.win) bar.hovering(over, [over.win])
-                        else if (!containsMouse) bar.leaving(over)
+                        if (containsMouse) { bar.hoveredWin = layer.modelData.id; if (layer.win) bar.hovering(layer, [layer.win]) }
+                        else { if (bar.hoveredWin === layer.modelData.id) bar.hoveredWin = ""; bar.leaving(layer) }
                     }
-                    onClicked: rasterLeft.roomsRequest({ op: "restore", win: over.modelData.id })
+                    onClicked: {
+                        if (layer.modelData.maximized) rasterLeft.roomsRequest({ op: "restore", win: layer.modelData.id })
+                        else if (layer.win) bar.activate(layer.win)
+                    }
                 }
             }
         }
@@ -332,7 +371,7 @@ Item {
         // where a dragged field goes: the whole target (change places) or its half on that side
         Rectangle {
             readonly property var t: drag.target
-            readonly property bool full: t !== null && (t.side === "middle" || t.strip === true)
+            readonly property bool full: t !== null && t.side === "middle"
             visible: t !== null
             z: 3
             color: bar.ink
@@ -341,6 +380,28 @@ Item {
             y: !t ? 0 : t.y * paper.height + (!full && t.side === "bottom" ? t.height * paper.height / 2 : 0)
             width: !t ? 0 : t.width * paper.width / (!full && (t.side === "left" || t.side === "right") ? 2 : 1)
             height: !t ? 0 : t.height * paper.height / (!full && (t.side === "top" || t.side === "bottom") ? 2 : 1)
+        }
+    }
+
+    // A selection: show only it.
+    Text {
+        id: showSelection
+        visible: map.marked.length > 0 && !drag.outside
+        x: bar.pad
+        anchors.top: paper.bottom
+        height: bar.rowHeight
+        verticalAlignment: Text.AlignVCenter
+        text: i18n("Show selection (%1)", map.marked.length)
+        color: showArea.containsMouse ? bar.ink : bar.quiet
+        font.family: bar.labelFont
+        font.pixelSize: bar.labelSize
+        font.letterSpacing: 0.5
+        font.capitalization: Font.AllUppercase
+        MouseArea {
+            id: showArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: rasterLeft.roomsRequest({ op: "show", wins: map.marked })
         }
     }
 
@@ -365,10 +426,8 @@ Item {
         property real pressY: 0
         property bool moved: false
         property bool outside: false
-        property var target: null            // {id ("": the edge of everything), side ("middle": change
-                                             // places), x, y, width, height, strip (edge: the band)}
+        property var target: null            // {id, side ("middle": change places), x, y, width, height}
         property bool group: false           // a marked field: all marked ones go
-        readonly property int edge: 6        // px inside the outer edge of the fields: next to everything
         function press(id, p) {
             drag.id = id; moved = false; outside = false; target = null
             group = map.group && map.isMarked(id)
@@ -382,21 +441,6 @@ Item {
             target = null
             if (outside) return
             const fx = p.x / paper.width, fy = p.y / paper.height
-            // the outer edge of all fields: a band a quarter deep shows where
-            const u = map.whole
-            if (u) {
-                const ux = u.x * paper.width, uy = u.y * paper.height, uw = u.width * paper.width, uh = u.height * paper.height
-                const side = p.x < ux + edge ? "left" : p.x > ux + uw - edge ? "right"
-                           : p.y < uy + edge ? "top" : p.y > uy + uh - edge ? "bottom" : ""
-                if (side !== "") {
-                    const q = 0.25
-                    target = { id: "", side: side, strip: true,
-                               x: side === "right" ? u.x + u.width * (1 - q) : u.x, y: side === "bottom" ? u.y + u.height * (1 - q) : u.y,
-                               width: side === "left" || side === "right" ? u.width * q : u.width,
-                               height: side === "top" || side === "bottom" ? u.height * q : u.height }
-                    return
-                }
-            }
             const f = map.fields.find(f => f.id !== id && !(group && map.isMarked(f.id))
                                            && fx >= f.x && fx < f.x + f.width && fy >= f.y && fy < f.y + f.height)
             if (!f) return
@@ -412,8 +456,7 @@ Item {
                 if (outside) rasterLeft.roomsRequest({ op: "undock", wins: map.marked })
                 else if (target) rasterLeft.roomsRequest({ op: "group", wins: map.marked, target: target.id, side: target.side })
             } else if (id !== "") {
-                if (!moved && group) clickLater.req = { op: "together", wins: map.marked }
-                else if (!moved) { map.marked = []; clickLater.req = { op: "in", win: id } }
+                if (!moved) { map.marked = []; clickLater.req = { op: "in", win: id } }
                 if (!moved) clickLater.restart()
                 else if (outside) rasterLeft.roomsRequest({ op: "undock", win: id })
                 else if (target && target.side === "middle") rasterLeft.roomsRequest({ op: "swap", win: id, target: target.id })
