@@ -104,6 +104,7 @@ Rectangle {
     }
     property string hoveredApp: ""                   // a program at the top under the pointer: its fields light up
     property string hoveredWin: ""                   // a window under the pointer (list row or minimap): its other place lights up
+    property bool hoverFromList: false               // ... from a row: the minimap dims the rest
 
     // Window colours (design system, "Fensterfarben"): each window gets the next free one when
     // it opens; when it closes, its colour is free again. Shown only as a 3 px stripe at the
@@ -155,8 +156,12 @@ Rectangle {
             if (free >= 0) s[free] = w.id
         }
         if (JSON.stringify(slots) !== JSON.stringify(colourSlots)) colourSlots = slots
+        const ids = {}
+        for (const w of list) ids[w.row] = w.id
+        idOfRow = ids
         wins = list
     }
+    property var idOfRow: ({})                       // task row -> window id
 
     // The current virtual desktop: the bar shows only its windows (and those on all desktops).
     property TaskManager.VirtualDesktopInfo desks: TaskManager.VirtualDesktopInfo {}
@@ -595,7 +600,9 @@ Rectangle {
                         id: layer
                         required property var model
                         required property int index
-                        readonly property string wid: model.WinIdList && model.WinIdList.length ? String(model.WinIdList[0]) : ""
+                        // from the list read anew at every change: a row made for a new window
+                        // before it had its id would otherwise keep none and stay hidden
+                        readonly property string wid: root.idOfRow[index] || ""
                         readonly property int rank: root.rankOf[wid] !== undefined ? root.rankOf[wid] : -1
                         readonly property bool isActive: model.IsActive === true
                         readonly property bool pinned: rasterLeft.pins.indexOf(wid) >= 0
@@ -643,8 +650,8 @@ Rectangle {
                             onHoveredChanged: {
                                 const w = root.layerWins[layer.rank]
                                 if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
-                                if (hovered) root.hoveredWin = layer.wid
-                                else if (root.hoveredWin === layer.wid) root.hoveredWin = ""
+                                if (hovered) { root.hoveredWin = layer.wid; root.hoverFromList = true }
+                                else if (root.hoveredWin === layer.wid) { root.hoveredWin = ""; root.hoverFromList = false }
                             }
                             onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
                             onClicked: button => {
