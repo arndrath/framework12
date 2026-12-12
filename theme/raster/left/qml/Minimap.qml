@@ -55,6 +55,60 @@ Item {
     width: parent ? parent.width : 0
     height: shown ? paper.height + (map.marked.length > 0 || fieldDrag.outside ? bar.rowHeight : 0) : 0
 
+    // An outline drawn solid where it is seen and dashed where other windows lie on it.
+    // covers: rects of the windows above, in parts of the paper; ox, oy: its place on the paper.
+    component Outline: Shape {
+        id: ol
+        property var covers: []
+        property real ox: 0
+        property real oy: 0
+        property color colour: "#5a5a5a"
+        property real lineWidth: 1
+        readonly property real pw: paper.width
+        readonly property real ph: paper.height
+        readonly property var paths: {
+            const w = width, h = height, i = lineWidth / 2
+            const cs = (covers || []).map(c => ({ x0: c.x * pw - ox, y0: c.y * ph - oy,
+                                                 x1: (c.x + c.width) * pw - ox, y1: (c.y + c.height) * ph - oy }))
+            let solid = "", dashed = ""
+            // one edge: at (across), along 0..len; the parts a cover hides are dashed
+            function edge(horizontal, at, len) {
+                const iv = []
+                for (const c of cs) {
+                    const a0 = horizontal ? c.y0 : c.x0, a1 = horizontal ? c.y1 : c.x1
+                    if (at <= a0 || at >= a1) continue
+                    const a = Math.max(0, horizontal ? c.x0 : c.y0), b = Math.min(len, horizontal ? c.x1 : c.y1)
+                    if (b > a) iv.push([a, b])
+                }
+                iv.sort((p, q) => p[0] - q[0])
+                const merged = []
+                for (const v of iv) {
+                    if (merged.length && v[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], v[1])
+                    else merged.push(v.slice())
+                }
+                const seg = (a, b) => horizontal ? "M " + a + " " + at + " L " + b + " " + at + " "
+                                                 : "M " + at + " " + a + " L " + at + " " + b + " "
+                let pos = 0
+                for (const [a, b] of merged) { if (a > pos) solid += seg(pos, a); dashed += seg(a, b); pos = b }
+                if (pos < len) solid += seg(pos, len)
+            }
+            if (w > 0 && h > 0) { edge(true, i, w); edge(true, h - i, w); edge(false, i, h); edge(false, w - i, h) }
+            return { solid: solid, dashed: dashed }
+        }
+        ShapePath {
+            strokeColor: ol.colour; strokeWidth: ol.lineWidth; fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            PathSvg { path: ol.paths.solid }
+        }
+        ShapePath {
+            strokeColor: ol.colour; strokeWidth: ol.lineWidth; fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [3, 3]
+            PathSvg { path: ol.paths.dashed }
+        }
+    }
+
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
     // the divider at a point of the paper (px), or null
     function dividerAt(x, y) {
@@ -118,12 +172,18 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     color: "#000000"
-                    // lit (hovered here or its row below, or its program at the top): a frame in
-                    // the window's colour, as a design tool outlines what is under the pointer
-                    // the active window (also the one just moved) keeps its colour
+                }
+                // lit (hovered here or its row below, or its program at the top): the outline in
+                // the window's colour, as a design tool outlines what is under the pointer; the
+                // active window (also the one just moved) keeps its colour. Dashed where another
+                // window lies on it.
+                Outline {
                     readonly property bool active: field.win !== null && field.win.active === true
-                    border.width: (field.lit || active ? 2 : 1) / bar.dpr
-                    border.color: field.lit || active ? field.colour : bar.quieter
+                    anchors.fill: parent
+                    covers: field.f.covers || []
+                    ox: field.x; oy: field.y
+                    lineWidth: (field.lit || active ? 2 : 1) / bar.dpr
+                    colour: field.lit || active ? field.colour : bar.quieter
                 }
                 // a selection shown and this one not in it, or a row below hovered that is not
                 // this window: dim
@@ -284,8 +344,9 @@ Item {
         //   in front of the docked windows it overlaps: a solid outline, its icon and title on a
         //     small black label at its top left (as a design tool names a frame), no fill; it
         //     can be clicked and dragged
-        //   behind a docked window: a dashed outline only (the same dashes as its row in the
-        //     list), it takes no clicks, the fields under it stay usable
+        //   behind a docked window: no label, it takes no clicks, the fields under it stay usable
+        // Every outline, of fields and layers alike, is dashed exactly where another window lies
+        // on it (KWin's stacking order; the script reports the covers), solid where it is seen.
         // Colour only under the pointer: the outline in the window's colour.
         // (counted, like the fields: a report must not remake the one being dragged)
         Repeater {
@@ -305,12 +366,12 @@ Item {
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
                 opacity: held || map.listFocus(modelData.id) ? 0.4 : 1
-                Rectangle {
+                Outline {
                     anchors.fill: parent
-                    visible: layer.front
-                    color: "transparent"
-                    border.width: (layer.lit ? 2 : 1) / bar.dpr
-                    border.color: layer.lit || (layer.win && layer.win.active) ? layer.colour : layer.depth === 0 ? bar.quiet : bar.quieter
+                    covers: layer.modelData.covers || []
+                    ox: layer.x; oy: layer.y
+                    lineWidth: (layer.lit ? 2 : 1) / bar.dpr
+                    colour: layer.lit || (layer.win && layer.win.active) ? layer.colour : layer.front && layer.depth === 0 ? bar.quiet : bar.quieter
                 }
                 // the label: black under icon and title, as wide as they need
                 Rectangle {
@@ -319,22 +380,6 @@ Item {
                     width: Math.min(layer.width - 2 / bar.dpr, layerTitle.x + layerTitle.implicitWidth + 4)
                     height: bar.iconSize + 8
                     color: "#000000"
-                }
-                Shape {
-                    anchors.fill: parent
-                    visible: !layer.front
-                    ShapePath {
-                        strokeColor: layer.lit ? layer.colour : bar.quieter
-                        strokeWidth: (layer.lit ? 2 : 1) / bar.dpr
-                        strokeStyle: ShapePath.DashLine
-                        dashPattern: [3, 3]
-                        fillColor: "transparent"
-                        startX: 0; startY: 0
-                        PathLine { x: layer.width; y: 0 }
-                        PathLine { x: layer.width; y: layer.height }
-                        PathLine { x: 0; y: layer.height }
-                        PathLine { x: 0; y: 0 }
-                    }
                 }
                 Kirigami.Icon {
                     id: layerIcon
