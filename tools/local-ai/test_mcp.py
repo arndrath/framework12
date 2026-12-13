@@ -27,7 +27,8 @@ class Reading(unittest.TestCase):
         self.addCleanup(os.environ.__setitem__, "HOME", before)
         os.environ["HOME"] = folder.name
         for name in ("Downloads/a.txt", "Downloads/.env", "Downloads/server.pem", "Downloads/.git/config", "Downloads/ID_RSA",
-                     "Downloads/sub/b.txt", "Downloads-2/c.txt", ".ssh/id_ed25519", ".ssh/config", "private.txt"):
+                     "Downloads/sub/b.txt", "Downloads-2/c.txt", ".ssh/id_ed25519", ".ssh/config", "private.txt",
+                     "Vaults/Tresor/Finanzen/konto.csv", ".local/share/plasma-vault/Tresor.enc/x"):
             path = self.home / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"SECRET wort {name}")
@@ -36,6 +37,8 @@ class Reading(unittest.TestCase):
         (down / "harmless.txt").symlink_to(self.home / ".ssh/config")
         (down / "out.txt").symlink_to(self.home / "private.txt")
         (down / "in.txt").symlink_to(down / "a.txt")
+        (down / "vault").symlink_to(self.home / "Vaults/Tresor")
+        (down / "konto.csv").symlink_to(self.home / "Vaults/Tresor/Finanzen/konto.csv")
         os.mkfifo(down / "pipe")
         self.tools = mcp.Tools({"read": ["~/Downloads"]})
 
@@ -69,7 +72,7 @@ class Reading(unittest.TestCase):
     def test_listing_and_search_leave_out_closed_files(self):
         for result in (self.result("list_dir", path="~/Downloads"), self.result("search_files", pattern="wort", folder="~/Downloads"),
                        self.result("search_files", pattern="s", folder="~/Downloads")):
-            for name in ("ssh", "harmless", "out.txt", ".env", "pem", ".git", "ID_RSA"):
+            for name in ("ssh", "harmless", "out.txt", "vault", "konto", ".env", "pem", ".git", "ID_RSA"):
                 self.assertNotIn(name, result)
         self.assertIn("sub/b.txt", self.result("search_files", pattern="wort", folder="~/Downloads"))
 
@@ -79,6 +82,18 @@ class Reading(unittest.TestCase):
         self.closed("list_dir", path="~/.ssh")
         self.closed("read_file", path="~/Downloads/harmless.txt")
         self.assertIn("SECRET", self.result("read_file", path="~/private.txt"))
+
+    def test_vault_is_always_closed(self):
+        for folders in (["~/Downloads"], ["~", "~/Vaults", "~/Vaults/Tresor", "~/.local/share/plasma-vault"]):
+            self.tools = mcp.Tools({"read": folders})
+            for path in ("~/Vaults/Tresor/Finanzen/konto.csv", "~/Downloads/vault/Finanzen/konto.csv", "~/Downloads/konto.csv",
+                         "~/.local/share/plasma-vault/Tresor.enc/x"):
+                self.closed("read_file", path=path)
+            for path in ("~/Vaults", "~/Vaults/Tresor", "~/Downloads/vault", "~/.local/share/plasma-vault"):
+                self.closed("list_dir", path=path)
+                self.closed("search_files", pattern="wort", folder=path)
+            for result in (self.result("list_dir", path="~/Downloads"), self.result("search_files", pattern="wort", folder=folders[0])):
+                self.assertNotRegex(result, "(?i)konto|vault")
 
     def test_odd_calls(self):
         for name, arguments in (("read_file", {}), ("read_file", {"path": "~/Downloads/pipe"}), ("read_file", {"path": "~/Downloads"}),

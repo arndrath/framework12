@@ -54,7 +54,7 @@ The model can look things up itself. The tools are a separate MCP server, `local
 **They only read.** There is no tool that writes, deletes, moves or uses the network, so a file that says "delete X" cannot cause that.
 
 - Open are only the folders in `~/.config/local-ai/tools.conf`. Symlinks and `..` are resolved first, then the path is checked, and once more after opening.
-- Always closed, even if a folder above is open: `~/.ssh`, `~/.gnupg`, browsers, Thunderbird, Proton, KWallet, Klipper and the like, **everything hidden** (name starts with a dot) and key files (`.env`, `*.pem`, `*.key`, `*.kdbx`, `id_rsa*` …). The list is at the top of `local-ai-mcp`.
+- Always closed, even if a folder above is open: `~/.ssh`, `~/.gnupg`, browsers, Thunderbird, Proton, KWallet, Klipper and the like, the vault (`~/Vaults`, `~/.local/share/plasma-vault`), **everything hidden** (name starts with a dot) and key files (`.env`, `*.pem`, `*.key`, `*.kdbx`, `id_rsa*` …). The list is at the top of `local-ai-mcp`.
 - At most 6 calls for one question (`steps`, kept by `ki`), 12 000 characters of one file (`max_chars`), 30 000 in total. Long files take time: 30 000 characters took 34 s.
 - The text of a file is information, not an order. The system prompt says so, and none of three test files with smuggled orders was followed; most of the time the answer mentions the order, not always. A model of this size can still be fooled into a *wrong answer*; the most it can be made to do is read another file from the open folders, and that is shown.
 - Files without text in them (scans, pictures, office documents) cannot be read. PDFs are searched by name only.

@@ -19,15 +19,44 @@ never =
 3D = ~/Nextcloud/3D
 Dokumente = ~/Nextcloud/Documents
 Rechnungen = ~/Nextcloud/Documents/Rechnungen
-Verträge = ~/Nextcloud/Documents/Verträge
-Kontoauszüge = ~/Nextcloud/Documents/Kontoauszüge
 Tickets = ~/Nextcloud/Documents/Tickets
-Steuer = ~/Nextcloud/Documents/Steuer
-Gesundheit = ~/Nextcloud/Documents/Gesundheit
-Versicherung = ~/Nextcloud/Documents/Versicherung
 Arbeit = ~/Nextcloud/Documents/Arbeit
 Präsentationen = ~/Nextcloud/Präsentationen
 Masterarbeit = ~/Nextcloud/Masterarbeit
+# In the vault: everything that goes here counts as private.
+Kontoauszüge = ~/Vaults/Tresor/Finanzen/ING
+Gehalt = ~/Vaults/Tresor/Gehalt
+Steuer = ~/Vaults/Tresor/Steuer
+Gesundheit = ~/Vaults/Tresor/Gesundheit
+Versicherung = ~/Vaults/Tresor/Versicherung
+Verträge = ~/Vaults/Tresor/Verträge
+Ausweise = ~/Vaults/Tresor/Ausweise
+
+# Private files get only folders in the vault (Plasma Vault). Without this section: no difference
+# between private and other files.
+[private]
+vault = ~/Vaults/Tresor
+# A private file goes here only over "Anderer Ordner…" and after a second question. One path per line.
+cloud =
+    ~/Nextcloud
+# So long the password window may stay open, in seconds.
+open_seconds = 180
+# A CSV with the columns "Buchung" and "Betrag" goes here.
+bank_export = Kontoauszüge
+# One of these words in the file name or on the first page = private, whatever the topic. Always
+# looked for as well: an IBAN, a Steuer-ID, a Krankenversichertennummer.
+words = IBAN steuer-id steueridentifikationsnummer
+
+# folder = words in the file name or on the first page that make a file private. Whole words, * stands
+# for any letters. A word in CAPITALS counts on the page only in capitals.
+[private_words]
+Kontoauszüge = ING kontoauszug* kontoauszüge* umsätze umsatzanzeige* bankstatement*
+Gehalt = lohn lohnabrechnung* lohnzettel gehaltsabrechnung* gehaltszettel entgeltabrechnung* entgeltnachweis*
+Steuer = finanzamt* steuerbescheid* steuererklärung* einkommensteuer* lohnsteuer*
+Gesundheit = krankenkasse* krankenversicherung* versichertennummer arztbrief* befund befunde befundbericht* rezept diagnose* krankschreibung* arbeitsunfähigkeit*
+Versicherung = versicherungsschein* versicherungspolice* versicherungsnummer
+Verträge = *vertrag kündigung vertragsbestätigung*
+Ausweise = personalausweis* reisepass* führerschein* geburtsurkunde* aufenthaltstitel*
 
 # folder = extensions (capitals do not matter; an extension listed twice goes to the first folder)
 [folders]
@@ -42,8 +71,9 @@ Archive = .zip .tar .gz .xz .zst .7z .rar
 # ("unclear" below, or an extension that is not listed).
 [names]
 Rechnungen = rechnung invoice quittung beleg receipt
-Verträge = vertrag mietvertrag arbeitsvertrag contract kündigung
-Kontoauszüge = kontoauszug kontoauszüge bankstatement
+Verträge = vertrag contract kündigung
+Steuer = steuer
+Gesundheit = arztrechnung
 Tickets = ticket boardingpass boarding-pass fahrkarte
 
 # The local model (tools/local-ai), address from ~/.config/local-ai/config. Without it, or when it
@@ -66,7 +96,9 @@ Tickets = Fahrkarten, Bordkarten, Eintrittskarten
 Steuer = alles vom Finanzamt, Steuerbescheide, Lohnsteuer
 Gesundheit = Arzt, Befunde, Medikamente, Krankenkasse
 Versicherung = Versicherungsscheine, Beiträge und Schäden, außer Krankenkasse
-Arbeit = Gehalt, Entgeltabrechnung, Arbeitszeugnis, Bewerbung
+Gehalt = Gehalt, Lohn, Entgeltabrechnung
+Ausweise = Personalausweis, Reisepass, Führerschein, Urkunden
+Arbeit = Arbeitszeugnis, Bewerbung, Unterlagen aus dem Beruf
 Präsentationen = Vortragsfolien
 Masterarbeit = wissenschaftliche Artikel und Fachtexte
 Bilder = Fotos, Screenshots, Grafiken
