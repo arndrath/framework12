@@ -1,0 +1,24 @@
+# finanzen: copied to ~/.config/finanzen/config by install.fish (an existing one is never overwritten).
+
+[settings]
+# The private folder, a Plasma Vault. install.fish takes it from the config of downloads-sort.
+# Nothing is read or written while it is closed.
+vault = @VAULT@
+# In the vault: the database, the rules, the dashboard.
+folder = @VAULT@/Finanzen
+# In there: the CSV exports and PDF statements of the bank.
+exports = ING
+# So long the local model may think about ten names, in seconds. The first time it also has to be loaded.
+seconds = 120
+
+# category = hint for the local model. Rename and add freely; the rules must use the same names.
+# They are also in the short overview that may go to the cloud: no names of people or companies here.
+[categories]
+Wohnen = Miete, Strom, Gas, Wasser, Internet, Möbel, Haushalt, Rundfunkbeitrag
+Lebensmittel = Supermarkt, Bäcker, Drogerie, Getränke
+Mobilität = Bahn, Bus, Tanken, Auto, Fahrrad, Taxi
+Abos = Streaming, Musik, Software, Handyvertrag, Zeitschriften, Mitgliedschaften
+Gesundheit = Apotheke, Arzt, Krankenkasse, Brille
+Freizeit = Restaurant, Café, Kino, Sport, Reisen, Bücher, Hobby
+Einkommen = Gehalt, Lohn, Rente, Erstattungen, Zinsen
+Sonstiges = nur wenn nichts anderes passt

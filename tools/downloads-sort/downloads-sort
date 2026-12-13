@@ -46,6 +46,7 @@ NEW_FOLDER = "neuer Ordner"
 TEXT_BYTES = 20_000  # so much of a text file counts as its first page
 OFFICE_BYTES = 2_000_000
 OFFICE_TEXT = {".docx": "word/document.xml", ".xlsx": "xl/sharedStrings.xml", ".odt": "content.xml", ".ods": "content.xml"}
+UNSORTED = "Sonstiges"  # folder in the vault for private files without a clear topic
 STABLE_CHECKS = 2  # so many checks, one second apart, without a change: the file is complete
 
 
@@ -155,12 +156,14 @@ class Config:
     def for_private(self, path):
         """The folder in the vault that takes the place of `path`."""
         if path in [self.path_of(folder) for folder in self.unclear]:
-            return self.vault
+            return self.vault / UNSORTED
         return self.belongs_in_vault(path) or self.vault / path.name
 
     def allowed(self, path):
-        """Not in a folder that is never a target, also not over a symlink."""
+        """Not in a folder that is never a target, also not over a symlink, and not loose in the vault."""
         path = real(path)
+        if self.vault and path == real(self.vault):
+            return False
         return not any(path == closed or closed in path.parents for closed in self.never)
 
 
@@ -371,6 +374,11 @@ def has_health_id(text):
     return False
 
 
+def without_iban(name):
+    """A file name for the screen: exports of the ING have the IBAN in it."""
+    return re.sub(r"(?<![^\W_])DE(?:[\s_-]?\d){20}(?!\d)", "DE…", name, flags=re.IGNORECASE)
+
+
 def is_bank_export(path, text):
     """A CSV with the columns "Buchung" and "Betrag"; lines with name and balance may come first."""
     return path.suffix.lower() == ".csv" and any(
@@ -378,14 +386,26 @@ def is_bank_export(path, text):
         for line in text.splitlines())
 
 
+def is_bank_statement(text):
+    """A statement of the ING as PDF. Its bookings can name every other topic, so it counts before them."""
+    return all(has_word(text, word) for word in ("ING", "kontoauszug*", "*saldo"))
+
+
+def bank_folder(config, path, text):
+    """The folder for bank files if `path` is one for certain, else None"""
+    if config.vault and config.bank_export and text and (is_bank_export(path, text) or is_bank_statement(text)):
+        return config.path_of(config.bank_export)
+    return None
+
+
 def why_private(config, path, text):
     """([reason], [folder in the vault, the most certain first]); no reason = not private by the rules."""
     if not config.vault:
         return [], []
     reasons, by_name, by_page = [], [], []
-    if text and config.bank_export and is_bank_export(path, text):
-        reasons.append("Bank-Export (Buchung, Betrag)")
-        by_name.append(config.path_of(config.bank_export))
+    if bank_folder(config, path, text):
+        reasons.append("Bank-Export (Buchung, Betrag)" if is_bank_export(path, text) else "Kontoauszug der ING")
+        by_name.append(bank_folder(config, path, text))
     vault_folders = config.vault_folders()
     for folder in folders_by_name(config, path.name):
         if folder in vault_folders:
@@ -432,7 +452,7 @@ def check_cloud(config, folder):
             reasons = [f"liegt in „{f}“" for f in inside_of] + why_private(config, path, first_page(path))[0]
             if reasons:
                 found += 1
-                print(printable(f"{tilde(path)}  –  {', '.join(reasons)}"), flush=True)
+                print(printable(f"{without_iban(tilde(path))}  –  {', '.join(reasons)}"), flush=True)
     print(f"{found} von {looked} Dateien wären privat. Nichts wurde verschoben.\n"
           "Nach dem Verschieben in der Weboberfläche von Nextcloud auch Papierkorb und Versionen leeren (README).", file=sys.stderr)
 
@@ -733,7 +753,10 @@ class Suggestion:
 
     def only_vault(self, config, args, path, text, found, learned):
         self.source = "rules"
-        if learned and config.in_vault(learned):
+        bank = bank_folder(config, path, text)
+        if bank:
+            found = [bank]
+        elif learned and config.in_vault(learned):
             found, self.source = [learned, *found], "learned"
         if not found:  # an invoice with an IBAN
             found = [config.for_private(config.path_of(folder)) for folder in folders_by_name(config, path.name)]
@@ -744,9 +767,9 @@ class Suggestion:
         self.offer(config, found)
 
     def offer(self, config, found):
-        """For a private file: at most two folders, all in the vault."""
-        self.folders = [folder for folder in dict.fromkeys([*found, config.vault])
-                        if config.in_vault(folder) and config.allowed(folder)][:2]
+        """For a private file: at most two folders, all in the vault, never the vault itself."""
+        self.folders = [folder for folder in dict.fromkeys(found)
+                        if config.in_vault(folder) and config.allowed(folder)][:2] or [config.vault / UNSORTED]
 
     def learn(self, config, args, name, folder):
         """Keeps what was clicked, unless the fixed rules say the same anyway."""
@@ -783,6 +806,7 @@ def ask(config, args):
     if not path.is_file():
         return
     suggestion = Suggestion(config, args, path)
+    name = without_iban(path.name)
     # the journal is not encrypted: no names of private files in it
     shown = "a private file" if suggestion.private else path.name
     if not suggestion.folders:
@@ -797,7 +821,7 @@ def ask(config, args):
     labels = [config.label(folder) for folder in suggestion.folders]
     log(f"suggested ({suggestion.source}): {shown} -> {' | '.join(tilde(f) for f in suggestion.folders)}")
     read_fd, write_fd = os.pipe()  # the token lets Dolphin or the folder dialog come to the front
-    answer = notify(f"{'Privat: ' if suggestion.private else ''}{path.name} → {labels[0]}", html.escape(tilde(suggestion.folders[0])),
+    answer = notify(f"{'Privat: ' if suggestion.private else ''}{name} → {labels[0]}", html.escape(tilde(suggestion.folders[0])),
                     f"--expire-time={config.ask_seconds * 1000}",
                     "--action=default=Ordner öffnen",
                     *(f"--action=move{i}=→ {label}" for i, label in enumerate(labels)),
@@ -828,7 +852,8 @@ def ask(config, args):
         return
     try:
         if not config.allowed(folder):
-            raise OSError(f"{tilde(folder)} is never a target")
+            raise Refused("Bitte einen Ordner im Tresor wählen, nicht den Tresor selbst"
+                          if config.vault and real(folder) == real(config.vault) else "Hierhin wird nie etwas verschoben")
         if config.in_vault(folder):
             shown = "a private file"
             if not vault_mounted(config.vault):
@@ -837,20 +862,25 @@ def ask(config, args):
                       vault=config.vault if config.in_vault(folder) else None)
     except OSError as e:
         log(f"not moved: {shown}: {e if shown == path.name else e.strerror or type(e).__name__}")
-        notify("Nicht verschoben", html.escape(f"{path.name} → {tilde(folder)}" + (f"\n{e}" if isinstance(e, ClosedVault) else "")))
+        notify("Nicht verschoben", html.escape(f"{name} → {tilde(folder)}" + (f"\n{e}" if isinstance(e, Refused) else "")))
         sys.exit(1)
     log(f"moved: {shown} -> {tilde(target if shown == path.name else folder)}")
     suggestion.learn(config, args, path.name, folder)
 
 
-class ClosedVault(OSError):
+class Refused(OSError):
+    """The text is for the notification."""
+
+
+class ClosedVault(Refused):
     pass
 
 
 def ask_to_open(config, path):
     """True when the vault is open. Otherwise the file stays where it is."""
     log("a private file, the vault is closed")
-    answer = notify("Private Datei. Tresor ist geschlossen", html.escape(path.name),
+    name = without_iban(path.name)
+    answer = notify("Private Datei. Tresor ist geschlossen", html.escape(name),
                     f"--expire-time={config.ask_seconds * 1000}", "--action=open=Tresor öffnen",
                     "--action=leave=Liegen lassen", stdout=subprocess.PIPE)
     if vault_mounted(config.vault):  # opened in another way meanwhile
@@ -865,7 +895,7 @@ def ask_to_open(config, path):
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         reason = str(e)
     log(f"vault not opened: {reason}")
-    notify("Tresor ist noch geschlossen", html.escape(f"{path.name} bleibt in Downloads. {reason}"))
+    notify("Tresor ist noch geschlossen", html.escape(f"{name} bleibt in Downloads. {reason}"))
     return False
 
 
@@ -873,7 +903,7 @@ def cloud_is_meant(path, folder):
     """The second question before a private file goes to the cloud."""
     return subprocess.run(["kdialog", "--title", "Private Datei", "--continue-label", "In die Cloud verschieben",
                            "--cancel-label", "Liegen lassen", "--warningcontinuecancel",
-                           f"Private Datei, wirklich in die Cloud?\n\n{path.name}\n→ {tilde(folder)}"]).returncode == 0
+                           f"Private Datei, wirklich in die Cloud?\n\n{without_iban(path.name)}\n→ {tilde(folder)}"]).returncode == 0
 
 
 def choose_folder(config, path, token, private=False):
@@ -881,7 +911,7 @@ def choose_folder(config, path, token, private=False):
     start = config.new_in if config.new_in and config.new_in.is_dir() else config.base
     if private and vault_mounted(config.vault):
         start = config.vault
-    result = subprocess.run(["kdialog", "--title", f"Wohin mit {path.name}?", "--getexistingdirectory", str(start)],
+    result = subprocess.run(["kdialog", "--title", f"Wohin mit {without_iban(path.name)}?", "--getexistingdirectory", str(start)],
                             env={**os.environ, "XDG_ACTIVATION_TOKEN": token}, stdout=subprocess.PIPE, text=True)
     folder = result.stdout.strip("\n")
     if result.returncode or not folder or real(folder) == real(config.base):
