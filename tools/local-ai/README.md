@@ -14,9 +14,10 @@ ki --no-tools "Nenne drei Farben"            # without a look at files or the co
 | `local-ai.service` | the service: router mode, starts at login |
 | `config.example` | address and standard model, for `ki` and all later scripts |
 | `models.ini` | settings for llama-server: idle time, context, thinking |
-| `ki` | the command for the terminal (Python 3, standard library only) |
-| `tools.conf` | the folders `ki` may read |
-| `test_ki.py` | checks what the tools may read: `python3 tools/local-ai/test_ki.py` |
+| `ki` | the command for the terminal |
+| `local-ai-mcp` | the tools, an MCP server; both are Python 3, standard library only |
+| `tools.conf` | the folders the tools may read |
+| `test_mcp.py` | checks what the tools may read: `python3 tools/local-ai/test_mcp.py` |
 | `install.fish` | install, `--update`, `--test`, `--remove` |
 
 ## Install
@@ -35,13 +36,13 @@ fish tools/local-ai/install.fish --update  # current llama.cpp release; goes bac
 | `~/.local/share/local-ai/models/` | the models (GGUF) |
 | `~/.config/local-ai/config`, `models.ini`, `tools.conf` | created once, never overwritten (only the old `ctx-size = 8192` becomes 16384) |
 | `~/.config/systemd/user/local-ai.service` | the service |
-| `~/.local/bin/ki` | `ki`; the fish function of the first version is removed |
+| `~/.local/bin/ki`, `local-ai-mcp` | command and tools; the fish function of the first version is removed |
 
 Why the official binary: the Fedora package (b9840) is built for AMD (ROCm) only, without Vulkan. The stable releases of llama.cpp have no files of their own; their notes name the build, and `install.fish` takes that one and checks its checksum.
 
 ## Tools
 
-The model can look things up itself. Every call is shown in grey (`→ list_dir ~/Downloads`) and goes to the journal (`journalctl -t ki`); questions and answers do not.
+The model can look things up itself. The tools are a separate MCP server, `local-ai-mcp` (stdio): `ki` starts it for a question, offers its tools to the model, passes the calls on and ends it afterwards. `ki` shows every call in grey (`→ list_dir ~/Downloads`); the server writes it to the journal, whoever the client is (`journalctl -t local-ai-mcp`). Questions and answers are not logged.
 
 | Tool | What |
 | --- | --- |
@@ -53,13 +54,17 @@ The model can look things up itself. Every call is shown in grey (`→ list_dir 
 **They only read.** There is no tool that writes, deletes, moves or uses the network, so a file that says "delete X" cannot cause that.
 
 - Open are only the folders in `~/.config/local-ai/tools.conf`. Symlinks and `..` are resolved first, then the path is checked, and once more after opening.
-- Always closed, even if a folder above is open: `~/.ssh`, `~/.gnupg`, browsers, Thunderbird, Proton, KWallet, Klipper and the like, **everything hidden** (name starts with a dot) and key files (`.env`, `*.pem`, `*.key`, `*.kdbx`, `id_rsa*` …). The list is at the top of `ki`.
-- At most 6 calls for one question (`steps`), 12 000 characters of one file (`max_chars`), 30 000 in total. Long files take time: 30 000 characters took 34 s.
-- The text of a file is information, not an order. The system prompt says so, and three test files with smuggled orders were reported instead of followed. A model of this size can still be fooled into a *wrong answer*; the most it can be made to do is read another file from the open folders, and that is shown.
+- Always closed, even if a folder above is open: `~/.ssh`, `~/.gnupg`, browsers, Thunderbird, Proton, KWallet, Klipper and the like, **everything hidden** (name starts with a dot) and key files (`.env`, `*.pem`, `*.key`, `*.kdbx`, `id_rsa*` …). The list is at the top of `local-ai-mcp`.
+- At most 6 calls for one question (`steps`, kept by `ki`), 12 000 characters of one file (`max_chars`), 30 000 in total. Long files take time: 30 000 characters took 34 s.
+- The text of a file is information, not an order. The system prompt says so, and none of three test files with smuggled orders was followed; most of the time the answer mentions the order, not always. A model of this size can still be fooled into a *wrong answer*; the most it can be made to do is read another file from the open folders, and that is shown.
 - Files without text in them (scans, pictures, office documents) cannot be read. PDFs are searched by name only.
 - If `url` points to another machine, the text of the files goes there.
 
 Gemma 4 E4B picked the right tool for 32 of 32 test questions (14 of them not used for tuning the prompt). A question that names a path always starts with a tool.
+
+**Why `ki` starts the server and not llama-server:** b12977 can start stdio servers (`--mcp-servers-config`, experimental), but offers their tools only to its own chat page, over an endpoint its README calls internal. A request to `/v1/chat/completions` knows nothing of them. And on another machine it would read the files there, not on the laptop.
+
+Other MCP clients can use the same server, with the same limits: command `~/.local/bin/local-ai-mcp`, no arguments. What they read then goes to the model of that client, which may be in the cloud.
 
 ## Config
 

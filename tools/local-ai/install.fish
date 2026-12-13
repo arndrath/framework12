@@ -10,7 +10,7 @@
 #   ~/.local/share/local-ai/models/            the models (GGUF)
 #   ~/.config/local-ai/config, models.ini, tools.conf   only if there are none
 #   ~/.config/systemd/user/local-ai.service
-#   ~/.local/bin/ki                            the command for the terminal
+#   ~/.local/bin/ki, local-ai-mcp              the command for the terminal, its tools (MCP server)
 
 # the standard model
 set model gemma-4-E4B-it-qat-UD-Q4_K_XL
@@ -23,7 +23,7 @@ set data ~/.local/share/local-ai
 set config_dir ~/.config/local-ai
 set config $config_dir/config
 set unit ~/.config/systemd/user/local-ai.service
-set ki ~/.local/bin/ki
+set programs ~/.local/bin/ki ~/.local/bin/local-ai-mcp
 # ki was a fish function first; it would hide the script
 set old_function ~/.config/fish/functions/ki.fish
 
@@ -100,9 +100,9 @@ end
 switch "$argv[1]"
     case --remove
         systemctl --user disable --now local-ai 2>/dev/null
-        rm -f $unit $ki $old_function $config $config_dir/models.ini
+        rm -f $unit $programs $old_function $config $config_dir/models.ini
         if test -e $config_dir/tools.conf
-            if confirm "delete $config_dir/tools.conf (the folders ki may read)?"
+            if confirm "delete $config_dir/tools.conf (the folders the tools may read)?"
                 rm $config_dir/tools.conf
             else
                 echo "stays:   $config_dir/tools.conf"
@@ -172,7 +172,7 @@ for command in curl jq tar sha256sum python3 fd rg pdftotext
     end
 end
 
-mkdir -p $data/models $config_dir (dirname $unit) (dirname $ki); or exit 1
+mkdir -p $data/models $config_dir (dirname $unit) ~/.local/bin; or exit 1
 test -e $config; or string replace @MODEL@ $model < $here/config.example > $config
 test -e $config_dir/models.ini; or cp $here/models.ini $config_dir/; or exit 1
 test -e $config_dir/tools.conf; or cp $here/tools.conf $config_dir/; or exit 1
@@ -211,7 +211,7 @@ if test "$(setting model)" = $model; and not test -e $file
 end
 
 string replace @PORT@ $port < $here/local-ai.service > $unit
-install -m 755 $here/ki $ki; or exit 1
+install -m 755 $here/ki $here/local-ai-mcp ~/.local/bin/; or exit 1
 rm -f $old_function
 systemctl --user daemon-reload
 systemctl --user enable --quiet local-ai; or exit 1
@@ -219,5 +219,5 @@ start_service $port; or exit 1
 
 echo "installed, llama.cpp "(cat $data/version)" on http://127.0.0.1:$port"
 echo "config: $config"
-echo "ki may read (tools.conf): "(string match -rg '^\s*read\s*=\s*(.*?)\s*$' < $config_dir/tools.conf | string join ', ')
+echo "open for the tools (tools.conf): "(string match -rg '^\s*read\s*=\s*(.*?)\s*$' < $config_dir/tools.conf | string join ', ')
 echo 'try:    ki "Wie heißt die Hauptstadt von Frankreich?"'
