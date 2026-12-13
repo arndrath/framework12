@@ -28,12 +28,12 @@ Private files go into an encrypted folder, a Plasma Vault (gocryptfs) at `~/Vaul
 
 - a word from `[private_words]` or `words` in the file name or on the first page (`Kontoauszug`, `ING`, `IBAN`, `Finanzamt`, `Krankenkasse`, `Mietvertrag` …)
 - an IBAN with correct check digits, a Steuer-ID or a Krankenversichertennummer on the first page
-- a CSV with the columns `Buchung` and `Betrag`: always `Finanzen/ING`
+- a CSV with the columns `Buchung` and `Betrag`, or a statement of the ING as PDF: always `Finanzen/ING`, whatever the model or a learned rule says
 - its folder is in the vault, by the words in `[names]` or a learned rule
 - a PDF or office file whose first page cannot be read (scan without text, password)
 - the local model says so. It can only make a file private, never the other way round; it is asked only if the rules above and the name say nothing.
 
-Then the notification starts with *„Privat:“*, all folders offered are in the vault, and an invoice with an IBAN goes to `Rechnungen` **in the vault**. Over **Anderer Ordner…** every folder can be chosen; for one in `~/Nextcloud` comes the question *„Private Datei, wirklich in die Cloud?“*.
+Then the notification starts with *„Privat:“*, all folders offered are in the vault (never the vault itself; without a clear topic `Sonstiges` in it), an IBAN in the file name is shown as `DE…`, and an invoice with an IBAN goes to `Rechnungen` **in the vault**. Over **Anderer Ordner…** every folder can be chosen; for one in `~/Nextcloud` comes the question *„Private Datei, wirklich in die Cloud?“*.
 
 **Vault closed:** the notification says so and offers **[Tresor öffnen]** and **[Liegen lassen]**. The first one shows the password window of Plasma; after that the usual suggestion appears. Until then nothing is moved, and never into the empty folder below the vault. If the question was missed: `downloads-sort ask FILE`.
 
@@ -87,7 +87,7 @@ Gemma 4 E4B, 38 made-up files with names that say nothing: 34 right. Of the 10 t
 No sudo. Needs `notify-send` (libnotify), `kioclient`, `kdialog`, `gdbus`, `busctl`, `pdftotext`, `python3`: all there on Fedora KDE. The model is optional. For private files: `plasma-vault` and `gocryptfs`, and a vault named `Tresor`, mounted at `~/Vaults/Tresor`. Its encrypted folder (`~/.local/share/plasma-vault/Tresor.enc`) belongs neither into Nextcloud nor into a repository.
 
 ```fish
-fish tools/downloads-sort/install.fish --test    # optional: nine suggestions from a test folder with its own vault
+fish tools/downloads-sort/install.fish --test    # optional: nine suggestions from a test folder with its own vault; both are gone afterwards
 fish tools/downloads-sort/install.fish
 ```
 

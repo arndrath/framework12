@@ -2,7 +2,7 @@
 # Downloads sort: a suggestion for every new download, old installers to the trash.
 #   fish install.fish            install / update and start
 #   fish install.fish --test     show the suggestions for nine test files in a test folder, with a vault
-#                                of its own; needs no install, does not touch ~/Downloads, ~/Nextcloud, ~/Vaults
+#                                of its own; goes away at the end; needs no install, does not touch ~/Downloads, ~/Nextcloud, ~/Vaults
 #   fish install.fish --remove   undo; the config and the sorted folders stay, asks about the learned rules
 # No sudo. Writes:
 #   ~/.local/bin/downloads-sort                      the script
@@ -57,6 +57,26 @@ switch "$argv[1]"
         exit 0
     case --test
         set dir (mktemp -d -t downloads-sort-test.XXXXXX); or exit 1
+        # whatever happens, also Ctrl+C: nothing stays mounted, the folder goes
+        function test_end --on-event fish_exit --on-signal INT --on-signal TERM --on-signal HUP --inherit-variable dir
+            test -d $dir; or return
+            pkill -f -- "--config $dir/config"
+            if findmnt $dir/Vaults/Tresor >/dev/null
+                for try in 1 2 3 4 5
+                    fusermount3 -u $dir/Vaults/Tresor 2>/dev/null; and break
+                    sleep 0.5
+                end
+            end
+            # a program still has something open in it
+            findmnt $dir/Vaults/Tresor >/dev/null; and fusermount3 -uz $dir/Vaults/Tresor
+            if findmnt $dir/Vaults/Tresor >/dev/null
+                echo "STILL MOUNTED: $dir/Vaults/Tresor" >&2
+            else
+                rm -r $dir
+                echo "test folder and test vault are gone"
+            end
+            exit
+        end
         mkdir $dir/Downloads
         string replace -a '~/Downloads' $dir/Downloads < $here/config.example | string replace -a '~/Nextcloud' $dir/Nextcloud \
             | string replace -a '~/Vaults' $dir/Vaults > $dir/config
@@ -83,9 +103,13 @@ switch "$argv[1]"
         echo "nine suggestions should appear, some a few seconds later; none for .part and the empty file"
         echo "\"Privat\" for Kontoauszug, scan_0042 and Umsatzanzeige, perhaps for schreiben_4711"
         $here/downloads-sort --config $dir/config --learned $dir/learned --seen $dir/seen scan; or exit 1
-        echo "test folder: $dir/Downloads"
-        echo "look at the result: find $dir -type f; learned: $dir/learned"
-        echo "away with it:       fusermount3 -u $dir/Vaults/Tresor; and rm -r $dir"
+        echo "waiting for your clicks, Ctrl+C ends the test"
+        while pgrep -f -- "--config $dir/config" >/dev/null
+            sleep 1
+        end
+        echo "the result:"
+        find $dir/Downloads $dir/Vaults $dir/Nextcloud -type f -printf '  %P  (in %H)\n' 2>/dev/null | string replace -a $dir/ ''
+        test -e $dir/learned; and echo "learned:"; and string match -v '#*' < $dir/learned
         exit 0
     case ''
     case '*'

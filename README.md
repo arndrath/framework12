@@ -11,6 +11,7 @@ A collection of customizations for my **Framework Laptop 12** running **Fedora K
 | [`tux-animation/`](tux-animation/) | Tux walk cycle, drawn in Krita (12 frames) |
 | [`theme/raster/`](theme/raster/) | KDE theme „Raster“ *(WIP)* |
 | [`tools/downloads-sort/`](tools/downloads-sort/) | Suggests a folder for new downloads (learned, rules, local model), private files only into the vault (command `tresor`), old installers to the trash |
+| [`tools/finanzen/`](tools/finanzen/) | Bank exports evaluated on the laptop: command `finanzen`, dashboard as one HTML file |
 | [`tools/local-ai/`](tools/local-ai/) | Local language model with llama.cpp, command `ki` for the terminal, with read-only tools |
 
 ### theme/raster

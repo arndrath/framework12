@@ -280,20 +280,46 @@ class Sorting(unittest.TestCase):
         self.mount()
         csv = f"IBAN;{FAKE_IBAN}\nKunde;Jörg Muster\n\nBuchung;Valuta;Auftraggeber/Empfänger;Betrag\n01.11.2026;;X;-1.234,56\n".encode("cp1252")
         for name, content, buttons in (
-                ("Kontoauszug_2026_11.pdf", pdf("Seite"), ["→ Kontoauszüge (neu)", "→ Tresor"]),
-                ("scan_0042.pdf", pdf("Hallo", FAKE_IBAN), ["→ Tresor"]),
-                ("Umsatzanzeige.csv", csv, ["→ Kontoauszüge (neu)", "→ Tresor"]),
-                ("export.csv", csv, ["→ Kontoauszüge (neu)", "→ Tresor"]),
+                ("Kontoauszug_2026_11.pdf", pdf("Seite"), ["→ Kontoauszüge (neu)"]),
+                ("scan_0042.pdf", pdf("Hallo", FAKE_IBAN), ["→ Sonstiges (neu)"]),
+                ("Umsatzanzeige.csv", csv, ["→ Kontoauszüge (neu)"]),
+                ("export.csv", csv, ["→ Kontoauszüge (neu)"]),
                 ("Rechnung_Telekom.pdf", pdf("Ihre Rechnung"), ["→ Rechnungen (neu)", "→ Dokumente"]),
                 ("Halter.3mf", b"x", ["→ 3D (neu)"])):
             with self.subTest(name):
                 self.assertEqual(self.ask(name, "", content), buttons)
-                self.assertEqual("Privat: " in (self.home / "notified").read_text(), "Tresor" in buttons[-1])
+                self.assertEqual("Privat: " in (self.home / "notified").read_text(), "Nextcloud" not in str(buttons) and name not in ("Rechnung_Telekom.pdf", "Halter.3mf"))
         self.ask("Kontoauszug_2026_11.pdf", "move0")
         self.assertTrue((self.vault / "Finanzen/ING/Kontoauszug_2026_11.pdf").exists())
         self.ask("Rechnung_Auto.pdf", "move0", pdf("Rechnung", FAKE_IBAN))
         self.assertTrue((self.vault / "Rechnungen/Rechnung_Auto.pdf").exists())
         self.assertEqual((os.listdir(self.cloud / "Documents"), self.learned()), (["Uni"], []))
+
+    @needs_gocryptfs
+    def test_bank_files_always_go_to_the_bank_folder(self):
+        self.mount()
+        (self.home / "learned").write_text("name: *.csv = ~/Vaults/Tresor\nname: *.pdf = ~/Vaults/Tresor/Steuer\n")
+        Model.reply = {"sender": "", "folder": "neuer Ordner", "topic": "Finanzen", "private": True}
+        csv = (f"Umsatzanzeige;Datei erstellt am: 13.12.2026 15:00\n\nIBAN;{FAKE_IBAN}\n\n"
+               "Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Referenz;Saldo;Währung;Betrag;Währung\n"
+               "30.11.2026;30.11.2026;Krankenkasse Muster;Lastschrift;Vertrag;R1;1.000,00;EUR;-2,50;EUR\n").encode("cp1252")
+        page = pdf("ING", "Kontoauszug November 2026", "Krankenkasse Muster -20,00", "Mietvertrag -500,00", "Neuer Saldo 1.000,00")
+        name = f"Umsatzanzeige_{FAKE_IBAN.replace(' ', '')}_20261213.csv"
+        for file, content in ((name, csv), ("export.csv", csv), ("a.pdf", page)):
+            self.assertEqual(self.ask(file, "", content), ["→ Kontoauszüge (neu)"])
+            self.assertNotIn("1203", (self.home / "notified").read_text())
+        self.assertEqual(Model.requests, [])
+
+    @needs_gocryptfs
+    def test_never_loose_in_the_vault(self):
+        self.mount()
+        (self.home / "chosen").write_text(f"{self.vault}\n")
+        self.ask("scan.pdf", "other", pdf(FAKE_IBAN), check=False)
+        self.assertIn("nicht den Tresor selbst", (self.home / "notified").read_text())
+        self.assertTrue((self.down / "scan.pdf").exists())
+        (self.home / "learned").write_text("name: scan.pdf = ~/Vaults/Tresor\n")
+        self.assertEqual(self.ask("scan.pdf", "move0", pdf(FAKE_IBAN)), ["→ Sonstiges (neu)"])
+        self.assertTrue((self.vault / "Sonstiges/scan.pdf").exists())
 
     def test_what_is_private(self):
         for text in (FAKE_IBAN, FAKE_IBAN.replace(" ", ""), FAKE_IBAN.lower(), "Ihre IBAN fehlt", "Steuerliche Identifikationsnummer: 12 345 678 901",

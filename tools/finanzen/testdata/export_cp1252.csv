@@ -1,0 +1,22 @@
+Umsatzanzeige;Datei erstellt am: 13.12.2026 15:00
+
+IBAN;DE02 1203 0000 0000 2020 51
+Kontoname;Girokonto
+Bank;ING
+Kunde;Erika Beispielfrau
+Zeitraum;01.10.2026 - 30.11.2026
+Saldo;1.000,00;EUR
+
+Sortierung;Datum absteigend
+
+In der CSV-Datei finden Sie alle bereits gebuchten Umsätze.
+
+Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Referenz;Saldo;Währung;Betrag;Währung
+14.11.2026;14.11.2026;Stromwerke Süd;Lastschrift;Jahresabrechnung;REF-GEHEIM;3.015,14;EUR;-1.234,56;EUR
+12.11.2026;12.11.2026;Bäckerei Krümel;Lastschrift;Brötchen;REF-GEHEIM;4.249,70;EUR;-2,50;EUR
+12.11.2026;12.11.2026;Bäckerei Krümel;Lastschrift;Brötchen;REF-GEHEIM;4.252,20;EUR;-2,50;EUR
+02.11.2026;02.11.2026;Hausverwaltung Müller;Lastschrift;Miete;REF-GEHEIM;4.254,70;EUR;-850,00;EUR
+01.11.2026;01.11.2026;Muster Arbeit GmbH;Gutschrift;Gehalt;REF-GEHEIM;5.104,70;EUR;2.500,00;EUR
+15.10.2026;15.10.2026;Supermarkt Grün;Lastschrift;Einkauf;REF-GEHEIM;2.604,70;EUR;-45,30;EUR
+02.10.2026;02.10.2026;Hausverwaltung Müller;Lastschrift;Miete;REF-GEHEIM;2.650,00;EUR;-850,00;EUR
+01.10.2026;01.10.2026;Muster Arbeit GmbH;Gutschrift;Gehalt;REF-GEHEIM;3.500,00;EUR;2.500,00;EUR
