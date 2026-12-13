@@ -26,6 +26,7 @@ BLOCKED = """
     ~/.thunderbird ~/.mozilla ~/.config/mozilla ~/.config/google-chrome ~/.config/chromium
     ~/.config/protonmail ~/.config/Proton ~/.config/gh
     ~/.local/share/kwalletd ~/.local/share/keyrings ~/.local/share/klipper
+    ~/Vaults ~/.local/share/plasma-vault
 """.split()
 SECRET_NAMES = """
     .env .env.* *.env .envrc .netrc .pgpass .npmrc .pypirc .git-credentials
