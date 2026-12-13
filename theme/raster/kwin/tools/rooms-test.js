@@ -31,7 +31,7 @@ const ctx = {
     KWin: { MaximizeArea: 2 }, options: {},
     workspace: { screens: [{ name: "eDP-1", geometry: { x: 0, y: 0, width: 1248, height: 960 } }], desktops: [D1, D2], currentDesktop: D2, rootTile: () => null,
                  clientArea: () => AREA, get stackingOrder() { return stack; }, windowList: () => stack,
-                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(), currentDesktopChanged: signal(),
+                 windowAdded: signal(), windowRemoved: signal(), cursorPosChanged: signal(), windowActivated: signal(), currentDesktopChanged: signal(), desktopsChanged: signal(),
                  activeWindow: null, raiseWindow() {}, cursorPos: { x: -1, y: -1 },
                  showOutline() {}, hideOutline() {} },
 };
@@ -40,7 +40,7 @@ const quiet = console.warn; console.warn = () => {};
 vm.runInContext(src + `
 globalThis.T = { get model() { return model; }, set model(v) { model = v; }, free, dockEdge, dockBeside, dockBetween, dockPair,
                  removeWindow, targetAt, get preview() { return preview; }, rectOf, clone, describe, find,
-                 zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom, report, request };`, ctx);
+                 zoomIn, zoomOut, zoomInTarget, zoomNeighbour, zoomAlone, zoomBack, zoomAhead, zoomTo, zoomNode, unzoom, report, request, arrive, comeBack, keepAges, rememberPlace, use, onDesk, D: { get cur() { return cur; } } };`, ctx);
 console.warn = quiet;
 const T = ctx.T;
 
@@ -235,10 +235,10 @@ let dv = sent[sent.length - 1].dividers[0];
 check("first divider: E | rest at the middle", dv.dir + " " + dv.x, "h 0.5");
 T.request(JSON.stringify({ op: "divide", path: dv.path, index: dv.index, at: 0.3 }));
 T.report(true);
-check("divider dragged to 0.3", sent[sent.length - 1].dividers[0].x, 0.3);
+check("divider dragged to 0.3 (on a whole device pixel)", sent[sent.length - 1].dividers[0].x, 0.2997);
 T.request(JSON.stringify({ op: "divide", path: dv.path, index: dv.index, at: 0.01 }));
 T.report(true);
-check("divider stops at E's minimum width (100 px)", sent[sent.length - 1].dividers[0].x, +(100 / 1248).toFixed(4));
+check("divider stops at KWin's smallest tile (15 %)", sent[sent.length - 1].dividers[0].x, +(188 / 1248).toFixed(4));
 
 // 9. the minimap: the layout in parts of the free paper, the zoom marked
 reset();
@@ -306,6 +306,61 @@ T.request(JSON.stringify({ op: "dock", win: "A", target: "C", side: "right" }));
 check("request dock A right of C", d(), "v[B 0.50, h[C 0.50, A 0.50] 0.50]");
 T.request(JSON.stringify({ op: "undock", win: "C" }));
 check("request undock C", d(), "v[B 0.50, A 0.50]");
+
+// 10. new windows come to the left, at most four quarters
+const shape = () => d().replace(/ \d\.\d\d/g, "");
+const comes = (n, minW, minH) => { const w = W(n, 400, 300, 500, 400, minW, minH); T.arrive(w); return w; };
+const gone = w => { w.minimized = true; T.rememberPlace(w); T.find(w).node.hidden = true; };
+reset();
+A = comes("A");
+check("1: left half, the rest free", d(), "h[A 0.50, · 0.50]");
+B = comes("B");
+check("2: new left, older right", d(), "h[B 0.50, A 0.50]");
+C = comes("C");
+check("3: new left, the one before right top, the oldest right bottom", d(), "h[C 0.50, v[B 0.50, A 0.50] 0.50]");
+const beforeB = r(B), beforeA = r(A);
+let N4 = comes("D");
+check("4: new left top, the one before under it", d(), "h[v[D 0.50, C 0.50] 0.50, v[B 0.50, A 0.50] 0.50]");
+check("4: the right side stays", r(B) + " " + r(A), beforeB + " " + beforeA);
+let N5 = comes("E");
+check("5: the oldest (A) is minimised, the new one left top", shape() + " " + A.minimized, "h[v[E, D], v[B, C]] true");
+check("5: B stays where it was", r(B), beforeB);
+// back: no room (four are there): as a new one, the oldest (B) goes
+A.minimized = false; T.comeBack(A);
+check("A back, no room: new at the left, the oldest goes", shape() + " " + B.minimized, "h[v[A, E], v[D, C]] true");
+// a window closes: room; the one that was minimised by itself gets its old place
+T.removeWindow(D4()); function D4() { return N4; }
+check("D closed: C takes its place", shape(), "h[v[A, E], C]");
+B.minimized = false; T.comeBack(B);
+check("B back: its old place (right top) is there again", shape(), "h[v[A, E], v[B, C]]");
+// minimum sizes
+reset();
+A = comes("A", 100); B = comes("B", 700);
+check("wide one (700): the halves get uneven", r(B) + " " + r(A), "0,36,700,924 700,36,548,924");
+C = comes("C", 600);
+check("another wide one (600): the oldest goes until it fits; next to B (700) it does not: free", shape() + " " + !!T.find(C) + " " + A.minimized, "h[B, A] false false");
+reset();
+A = comes("A", 700); B = comes("B", 100); C = comes("C", 600);
+check("the wide one is the oldest: it is minimised", shape() + " " + A.minimized, "h[C, B] true");
+reset();
+A = comes("A", 1200);
+check("alone and too wide for free paper beside it: all", d(), "A");
+// KWin's smallest tile: a tall one between two others
+reset();
+A = W("A", 0, 0, 400, 500); B = W("B", 0, 0, 400, 500); C = W("C", 0, 0, 400, 600, 100, 600);
+T.dockEdge(A, "top", 0.3); T.dockEdge(B, "bottom", 0.3); T.dockBeside(C, A, "bottom");
+check("no tile under 15 %", [A, C, B].map(w => +r(w).split(",")[3]).every(h => h >= 924 * 0.15), true);
+
+// 11. each desktop has its own rooms
+reset();
+A = comes("A");
+ctx.workspace.currentDesktop = D1;
+T.onDesk(D1, () => {
+    const X = W("X", 0, 0, 400, 500); X.desktops = [D1]; T.arrive(X);
+    check("desktop 1: only its own window", d(), "h[X 0.50, · 0.50]");
+});
+ctx.workspace.currentDesktop = D2;
+check("desktop 2: as it was", d(), "h[A 0.50, · 0.50]");
 
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);

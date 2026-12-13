@@ -8,11 +8,14 @@
 //             Add (right click on a window, or drop a .desktop file / launcher entry), remove
 //             (drag it out of the bar, or right click), reorder (drag).
 //   Windows   the windows of the current virtual desktop as layers (the programs at the top too
-//             show only these), in stacking order, top = front. The active one rises to
-//             the top, rows glide. Drag to restack, pin (on hover) to hold a layer in place.
+//             show only these), in stacking order, top = front; rows glide. All titles look
+//             the same, the active one too; under the pointer a title takes its window's
+//             colour, in the list and in the minimap at once. Minimised windows are at the
+//             bottom, under one dotted line. Drag to restack, pin (on hover) to hold a layer
+//             in place, x (on hover) or middle click to close.
 //             A window dragged onto the bar is minimised: a line shows where it will go.
-//             On the rooms desktop (rasterrooms) "Windows" starts with the minimap of the docked
-//             windows (Minimap.qml); the layers under it are the windows that are not docked.
+//             With the rooms (rasterrooms) "Windows" starts with the minimap of the docked
+//             windows (Minimap.qml).
 //   Widgets   simple functions under the windows: media (Widgets.qml).
 //   Only what is there shows: no windows, no "Windows"; no widget with something to show, no
 //   "Widgets". Right click on the free part of the bar: the widget menu (show / hide).
@@ -88,13 +91,9 @@ Rectangle {
     // What the bar shows: only the windows of the current virtual desktop (and those on all
     // desktops), under "Windows" and under the programs. wins keeps them all (the order).
     readonly property var shownWins: wins.filter(w => w.allDesktops || w.desktops.indexOf(root.desktop) >= 0)
-    // On the rooms desktop (KWin script rasterrooms) the minimap shows the docked windows: the
-    // programs at the top show no window rows there, and "Windows" lists only the windows that
-    // are not docked (free or minimised). Elsewhere all is as before.
+    // With the rooms (KWin script rasterrooms) the minimap shows where the windows are: the
+    // programs at the top show no window rows then. Rooms off (Meta+Alt+F): they do.
     readonly property bool roomsHere: rasterLeft.rooms.enabled === true && rasterLeft.rooms.desktop === desktop
-    readonly property var docked: roomsHere ? (rasterLeft.rooms.fields || []).map(f => f.id) : []
-    // free-floating windows behind a docked one (the minimap draws them dashed): dashed here too
-    readonly property var behind: roomsHere ? (rasterLeft.rooms.floating || []).filter(o => o.front === false).map(o => o.id) : []
     // "Windows" lists all windows of the desktop, docked ones too (the minimap shows where)
     readonly property var layerWins: shownWins
     readonly property var rankOf: {                  // window id -> place in layerWins
@@ -104,20 +103,26 @@ Rectangle {
     }
     property string hoveredApp: ""                   // a program at the top under the pointer: its fields light up
     property string hoveredWin: ""                   // a window under the pointer (list row or minimap): its other place lights up
-    property bool hoverFromList: false               // ... from a row: the minimap dims the rest
 
-    // Window colours (design system, "Fensterfarben"): each window gets the next free one when
-    // it opens; when it closes, its colour is free again. Shown only as a 3 px stripe at the
-    // left of its minimap field and before its row: no fill, no coloured text, no red. Each
-    // virtual desktop has its own seven (a window on all desktops: those of the first). More
-    // windows on a desktop than colours: the newest go without until one is free.
-    readonly property var windowColours: ["#ffd21f", "#ff8a00", "#ff3b8b", "#a743ff", "#6366f1", "#2f7cf6", "#12b886"]
+    readonly property int shownCount: layerWins.filter(w => !w.minimized).length    // the minimised ones come after
+    readonly property int minGap: unit               // the place of the dotted line over the minimised ones
+    function rowY(rank) { return rank * rowHeight + (rank >= shownCount ? minGap : 0) }
+
+    // Window colours (design system, "Fensterfarben", win-*; all 8.5:1 on black): each window
+    // gets the next free one when it opens; when it closes, its colour is free again. Only as
+    // the colour of its title, while the pointer is on its row or its minimap field: never a
+    // fill, a stripe or an outline. Each virtual desktop has its own seven (a window on all
+    // desktops: those of the first). More windows on a desktop than colours: the newest go
+    // without (topink) until one is free.
+    readonly property var windowColours: ["#c6a100", "#ee8d3b", "#f67fa4", "#be90f6", "#929dff", "#6ea5ff", "#00bb88"]
     property var colourSlots: ({})                   // desktop -> [slot -> window id ("" = free)]
     function colourOf(id) {
         for (const d in colourSlots) { const i = colourSlots[d].indexOf(id); if (i >= 0) return windowColours[i] }
-        return "transparent"
+        return ink
     }
-    readonly property real stripe: Math.round(3 * dpr) / dpr      // 3 px, on whole device pixels
+    // the window is under the pointer: its row, its place in the minimap, or its program at the top
+    function isLit(id, app) { return (id !== "" && id === hoveredWin) || (app !== "" && app === hoveredApp) }
+    readonly property int colourDuration: animate ? 240 : 0
 
     function refresh() {
         const R = TaskManager.AbstractTasksModel
@@ -187,7 +192,11 @@ Rectangle {
     function iconOf(app) { return app ? (toolIcon(app) || rasterLeft.appIcon(app)) : "" }
     function windowsOf(app) { return shownWins.filter(w => w.app === app) }
     function activate(w) { tasks.requestActivate(tasks.index(w.row, 0)) }
-    function closeWindow(w) { tasks.requestClose(tasks.index(w.row, 0)) }
+    // Close as the title bar does. The script brings what the program asks then ("Save?") to the front.
+    function closeWindow(w) {
+        tasks.requestClose(tasks.index(w.row, 0))
+        rasterLeft.roomsRequest({ op: "closing", win: w.id })
+    }
     function minimizeWindow(w) { if (!w.minimized) tasks.requestToggleMinimized(tasks.index(w.row, 0)) }
 
     // ---- hover previews -----------------------------------------------------------------------
@@ -241,14 +250,13 @@ Rectangle {
     }
 
     // One entry: optional icon, a word in Glass TTY, a hint that fades in on hover, and on the
-    // right a reserved place for "+" or the pin, so nothing moves when they appear.
+    // right reserved places for "+", the pin and the x, so nothing moves when they appear.
     component Entry: Item {
         id: entry
         property alias text: word.text
         property var icon: ""
-        property bool windowRow: false           // a window (the layers): a mark at the edge
-        property bool behind: false              // behind a docked window: the mark dashed
-        property color stripe: "transparent"     // the window's colour, for the mark under the pointer
+        property bool windowRow: false           // a window (the layers): calm, coloured under the pointer
+        property color colour: root.ink          // the window's colour
         property bool lit: false                 // its place elsewhere (minimap) is under the pointer
         property string hint: ""
         property int indent: 0
@@ -257,52 +265,29 @@ Rectangle {
         property bool plus: false                // "+" on hover (programs at the top)
         property bool pinnable: false            // pin on hover (layers)
         property bool pinned: false
+        property bool closable: false            // x on hover (windows)
         readonly property bool hovered: mouse.containsMouse
         readonly property color inkHere: root.ink
         readonly property color quietHere: root.quiet
         // the row or one of its buttons (they take the hover from the row's own mouse area)
-        readonly property bool rowHovered: mouse.containsMouse || plusMouse.containsMouse || pinMouse.containsMouse
+        readonly property bool rowHovered: mouse.containsMouse || plusMouse.containsMouse || pinMouse.containsMouse || closeMouse.containsMouse
         property alias mouseArea: mouse
         signal clicked(int button)
         signal plusClicked()
         signal pinClicked()
+        signal closeClicked()
         width: parent ? parent.width : 0
         height: root.rowHeight
 
-        // A window row's mark at the bar's edge, 3 px: solid when the window is shown, dotted
-        // when it is minimised (there but not seen). Grey; white for the active window (the
-        // active line lies on it); in the window's colour only under the pointer (this row, or
-        // its field or layer in the minimap). Other rows (programs) have no mark.
-        readonly property bool coloured: entry.stripe.a > 0
-        readonly property color markColour: (entry.rowHovered || entry.lit) && entry.coloured ? entry.stripe
-                                            : entry.bright || entry.rowHovered || entry.lit ? root.ink : root.quieter
-        Rectangle {
-            visible: entry.windowRow && !entry.minimized && !entry.behind
-            x: 0; width: root.stripe; height: entry.height - 4
-            anchors.verticalCenter: parent.verticalCenter
-            color: entry.markColour
-        }
-        // behind a docked window: dashed (there, partly hidden)
+        // a program's minimised window: dots before it
         Column {
-            visible: entry.windowRow && !entry.minimized && entry.behind
-            x: 0; spacing: root.stripe
+            visible: entry.minimized && !entry.windowRow
+            x: entry.indent
+            spacing: 2
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: Math.floor((entry.height - 4 + root.stripe) / (3 * root.stripe))
-                Rectangle { width: root.stripe; height: 2 * root.stripe; color: entry.markColour }
-            }
-        }
-        Column {
-            visible: entry.minimized
-            x: entry.windowRow ? 0 : entry.indent
-            spacing: entry.windowRow ? root.stripe / 2 : 2
-            anchors.verticalCenter: parent.verticalCenter
-            Repeater {
-                model: entry.windowRow ? Math.floor((entry.height - 4) / (1.5 * root.stripe)) : Math.floor(entry.height / 4)
-                Rectangle {
-                    width: entry.windowRow ? root.stripe : 2; height: width
-                    color: entry.windowRow ? entry.markColour : entry.quietHere
-                }
+                model: Math.floor(entry.height / 4)
+                Rectangle { width: 2; height: 2; color: entry.quietHere }
             }
         }
         Kirigami.Icon {
@@ -314,13 +299,15 @@ Rectangle {
             // YAMIS is monochrome (ColorScheme-Text). Outside Plasma's own theme it would take the
             // paper scheme's dark text colour, so it is coloured like the word next to it.
             isMask: true
-            color: word.color
+            color: entry.windowRow ? root.quiet : word.color
         }
         Text {
             id: word
             anchors { left: glyph.right; leftMargin: glyph.visible ? root.unit : 0
                       right: hintText.left; rightMargin: root.unit; verticalCenter: parent.verticalCenter }
-            color: entry.hovered || entry.bright || entry.lit ? root.ink : root.quiet
+            color: entry.windowRow ? (entry.rowHovered || entry.lit ? entry.colour : root.quiet)
+                                   : entry.rowHovered || entry.bright ? root.ink : root.quiet
+            Behavior on color { enabled: entry.windowRow; ColorAnimation { duration: root.colourDuration } }
             font.family: root.entryFont
             font.pixelSize: root.entrySize
             elide: Text.ElideMiddle          // long names: shortened in the middle, the end stays
@@ -336,7 +323,7 @@ Rectangle {
         // reserved place on the right: "+" or the pin
         Item {
             id: side
-            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+            anchors { right: cross.left; rightMargin: entry.closable && width ? root.unit / 2 : 0; verticalCenter: parent.verticalCenter }
             width: entry.plus || entry.pinnable ? root.unit : 0
             height: root.unit
             // "+": the icon theme's list-add (YAMIS), 16 px like the program icons, coloured like
@@ -396,6 +383,13 @@ Rectangle {
                 }
             }
         }
+        // x: close. Its place is kept free.
+        Item {
+            id: cross
+            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+            width: entry.closable ? root.unit : 0; height: root.unit
+            Cross { visible: entry.closable && entry.rowHovered; hot: closeMouse.containsMouse }
+        }
         MouseArea {
             id: mouse
             anchors.fill: parent
@@ -418,6 +412,13 @@ Rectangle {
             hoverEnabled: true
             onClicked: { pinShape.clicked = !pinShape.on; entry.pinClicked() }
             onExited: pinShape.clicked = undefined
+        }
+        MouseArea {
+            id: closeMouse
+            enabled: entry.closable
+            anchors.fill: cross
+            hoverEnabled: true
+            onClicked: entry.closeClicked()
         }
     }
 
@@ -531,7 +532,7 @@ Rectangle {
                                 function onCanceled() { toolDrag.cancel() }
                             }
                         }
-                        // its windows, indented (not on the rooms desktop: the minimap shows them)
+                        // its windows, indented (not with the rooms: the minimap shows them)
                         Repeater {
                             model: root.roomsHere ? [] : tool.own
                             delegate: Entry {
@@ -542,10 +543,12 @@ Rectangle {
                                 text: root.shortTitle(modelData.title, modelData.appName)
                                 bright: modelData.active
                                 minimized: modelData.minimized
+                                closable: true
                                 onHoveredChanged: hovered ? root.hovering(sub, [modelData]) : root.leaving(sub)
+                                onCloseClicked: root.closeWindow(modelData)
                                 onClicked: button => {
                                     const idx = tasks.index(modelData.row, 0)
-                                    if (button === Qt.MiddleButton) tasks.requestClose(idx)
+                                    if (button === Qt.MiddleButton) root.closeWindow(modelData)
                                     else if (button === Qt.LeftButton) tasks.requestActivate(idx)
                                 }
                             }
@@ -574,9 +577,8 @@ Rectangle {
 
             Item { width: 1; height: root.pad }
 
-            // 2. Windows: on the rooms desktop the minimap of the docked windows (Minimap.qml),
-            //    then, after a fine line and without a label of their own, the windows that are
-            //    not docked as layers. Elsewhere only the layers.
+            // 2. Windows: with the rooms the minimap of the docked windows (Minimap.qml), then,
+            //    after a fine line, all windows as layers. Rooms off: only the layers.
             Label { visible: minimap.shown || root.layerWins.length > 0; x: root.pad; height: root.rowHeight; verticalAlignment: Text.AlignVCenter; text: i18n("Windows") }
             Minimap { id: minimap; bar: root }
             Item {
@@ -592,7 +594,20 @@ Rectangle {
                 id: layers
                 visible: root.layerWins.length > 0
                 width: parent.width
-                height: root.layerWins.length * root.rowHeight
+                readonly property int minimizedCount: root.layerWins.length - root.shownCount
+                height: root.layerWins.length * root.rowHeight + (minimizedCount > 0 ? root.minGap : 0)
+
+                // one dotted line over the minimised windows
+                Row {
+                    visible: layers.minimizedCount > 0
+                    x: root.pad
+                    y: root.shownCount * root.rowHeight + Math.round(root.minGap / 2)
+                    spacing: 4 / root.dpr
+                    Repeater {
+                        model: layers.minimizedCount > 0 ? Math.ceil((layers.width - 2 * root.pad) * root.dpr / 6) : 0
+                        Rectangle { width: 2 / root.dpr; height: width; color: root.line }
+                    }
+                }
 
                 Repeater {
                     model: tasks
@@ -605,9 +620,9 @@ Rectangle {
                         readonly property string wid: root.idOfRow[index] || ""
                         readonly property int rank: root.rankOf[wid] !== undefined ? root.rankOf[wid] : -1
                         readonly property bool isActive: model.IsActive === true
+                        readonly property string app: model.AppId || ""
                         readonly property bool pinned: rasterLeft.pins.indexOf(wid) >= 0
                         readonly property bool held: layerDrag.wid === wid
-                        readonly property bool lit: row.rowHovered || root.hoveredWin === wid
                         // where it is shown: its place, or shifted to make room for a dragged layer
                         readonly property int shown: {
                             if (layerDrag.wid === "" || held) return rank
@@ -622,42 +637,37 @@ Rectangle {
                         width: layers.width
                         height: root.rowHeight
                         z: held ? 2 : 1
-                        y: held ? layerDrag.y : shown * root.rowHeight
+                        y: held ? layerDrag.y : root.rowY(shown)
                         Behavior on y {
                             enabled: root.animate && !layer.held
                             NumberAnimation { duration: root.slideDuration; easing.type: Easing.OutCubic }
                         }
-
-                        onIsActiveChanged: {
-                            if (isActive) root.activeLayer = layer
-                            else Qt.callLater(() => { if (root.activeLayer === layer && !layer.isActive) root.activeLayer = null })
-                        }
-                        Component.onCompleted: if (isActive) root.activeLayer = layer
-                        Component.onDestruction: if (root.activeLayer === layer) root.activeLayer = null
 
                         Entry {
                             id: row
                             text: root.shortTitle(layer.model.display, layer.model.AppName)
                             icon: root.iconOf(layer.model.AppId || "")
                             windowRow: true
-                            behind: root.behind.indexOf(layer.wid) >= 0
-                            stripe: root.colourOf(layer.wid)
-                            lit: root.hoveredWin === layer.wid
-                            bright: layer.isActive
+                            colour: root.colourOf(layer.wid)
+                            lit: root.isLit(layer.wid, layer.app)
                             minimized: layer.model.IsMinimized === true
+                            closable: true
                             pinnable: true
                             pinned: layer.pinned
                             onHoveredChanged: {
                                 const w = root.layerWins[layer.rank]
                                 if (hovered && w) root.hovering(row, [w]); else if (!hovered) root.leaving(row)
-                                if (hovered) { root.hoveredWin = layer.wid; root.hoverFromList = true }
-                                else if (root.hoveredWin === layer.wid) { root.hoveredWin = ""; root.hoverFromList = false }
                             }
+                            onRowHoveredChanged: {
+                                if (rowHovered) root.hoveredWin = layer.wid
+                                else if (root.hoveredWin === layer.wid) root.hoveredWin = ""
+                            }
+                            onCloseClicked: { const w = root.layerWins[layer.rank]; if (w) root.closeWindow(w) }
                             onPinClicked: rasterLeft.setPinned(layer.wid, !layer.pinned)
                             onClicked: button => {
                                 if (layerDrag.moved) return
                                 const idx = tasks.index(layer.index, 0)
-                                if (button === Qt.MiddleButton) tasks.requestClose(idx)
+                                if (button === Qt.MiddleButton) row.closeClicked()
                                 else if (button === Qt.RightButton) {
                                     const app = layer.model.AppId || ""
                                     if (app && !rasterLeft.hasTool(app))
@@ -683,32 +693,12 @@ Rectangle {
                 Rectangle {
                     readonly property string target: rasterLeft.minimizeTarget
                     // the dragged window is still in the list (visible): after all visible rows
-                    readonly property int at: target === "" ? -1 : root.layerWins.filter(w => !w.minimized).length
+                    readonly property int at: target === "" ? -1 : root.shownCount
                     visible: at >= 0
                     x: root.pad; width: layers.width - 2 * root.pad; height: 1
-                    y: Math.max(0, at) * root.rowHeight
+                    y: Math.max(0, at) * root.rowHeight + (layers.minimizedCount > 0 ? Math.round(root.minGap / 2) : 0)
                     z: 3
                     color: root.ink
-                }
-
-                // The active line: solid, on the left edge of the active layer. When another
-                // window becomes active, the line glides from where it is to that layer, while
-                // the layer itself rises to the top: the line catches it on its way. It appears
-                // in place when no window was active, and jumps under reduced motion.
-                // Width: the active line of the design system (1.5 px on the website, --uline),
-                // rounded to 2 whole device pixels here so it stays sharp at 125 %.
-                Rectangle {
-                    id: activeLine
-                    x: 0; width: root.stripe; height: root.rowHeight - 4
-                    z: 3
-                    color: root.ink
-                    property Item target: null
-                    property real fromY: 0
-                    property real p: 1
-                    // under the pointer its row shows the window's colour instead
-                    visible: target !== null && target.visible && !(target.lit === true && catchUp.running === false)
-                    y: (target ? fromY + (target.y - fromY) * p : 0) + 2
-                    NumberAnimation on p { id: catchUp; running: false; from: 0; to: 1; duration: root.slideDuration; easing.type: Easing.OutCubic }
                 }
             }
 
@@ -729,17 +719,6 @@ Rectangle {
             acceptedButtons: Qt.RightButton
             onClicked: widgetSection.menuFor(freeArea)
         }
-    }
-
-    property Item activeLayer: null
-    onActiveLayerChanged: {
-        const l = activeLine
-        if (!activeLayer) { l.target = null; return }
-        const wasShown = l.target !== null
-        l.fromY = wasShown ? l.y - 2 : activeLayer.y
-        l.target = activeLayer
-        if (wasShown && root.animate) catchUp.restart()
-        else { catchUp.stop(); l.p = 1 }
     }
 
     // ---- dragging -----------------------------------------------------------------------------
@@ -766,9 +745,11 @@ Rectangle {
             const py = mouse.mapToItem(layers, e.x, e.y).y
             if (!moved && Math.abs(py - pressY) < 6) return
             if (!moved) { moved = true; root.noPreview(); from = item.rank; wid = item.wid }
-            const n = root.layerWins.length
-            y = Math.max(0, Math.min((n - 1) * root.rowHeight, startY + py - pressY))
-            to = Math.round(y / root.rowHeight)
+            // within its part of the list: the shown windows, or the minimised ones under the line
+            const below = from >= root.shownCount
+            const first = below ? root.shownCount : 0, last = below ? root.layerWins.length - 1 : root.shownCount - 1
+            y = Math.max(root.rowY(first), Math.min(root.rowY(last), startY + py - pressY))
+            to = first + Math.round((y - root.rowY(first)) / root.rowHeight)
         }
         function release() {
             if (moved && wid !== "") {

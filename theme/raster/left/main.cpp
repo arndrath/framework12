@@ -696,9 +696,7 @@ public Q_SLOTS:
     }
     Q_SCRIPTABLE QString takeRoomsRequest()
     {
-        const QString r = m_roomsRequest;
-        m_roomsRequest.clear();
-        return r;
+        return m_roomsRequests.isEmpty() ? QString() : m_roomsRequests.takeFirst();
     }
 
     Q_SCRIPTABLE QString stackRequest()
@@ -734,8 +732,11 @@ private Q_SLOTS:
     {
         if (on == m_tablet) return;
         m_tablet = on;
-        // first the windows (KWin script: maximise and back), while the bar and sides are as before
+        // first the windows (KWin script: maximise and back), while the bar and sides are as before.
+        // The rooms let go of them before and take them again after.
+        if (on) invokeKWinShortcut(QStringLiteral("RasterRoomsTabletOn"));
         invokeKWinShortcut(on ? QStringLiteral("RasterTabletOn") : QStringLiteral("RasterTabletOff"));
+        if (!on) invokeKWinShortcut(QStringLiteral("RasterRoomsTabletOff"));
         if (on) setOpen(false);
         apply(false);                                // the ruler goes too
         Q_EMIT rulersChanged();
@@ -816,7 +817,14 @@ public:
     // target, side}. The script fetches it with takeRoomsRequest().
     Q_INVOKABLE void roomsRequest(const QVariantMap &req)
     {
-        m_roomsRequest = QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact));
+        // One after the other, nothing is lost; only the newest preview and divider place count.
+        const QString json = QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact));
+        const QString op = req.value(QStringLiteral("op")).toString();
+        const bool newestOnly = op == QLatin1String("preview") || op == QLatin1String("divide");
+        if (newestOnly && !m_roomsRequests.isEmpty() && m_roomsRequests.constLast().contains(QStringLiteral("\"op\":\"%1\"").arg(op)))
+            m_roomsRequests.last() = json;
+        else
+            m_roomsRequests << json;
         invokeKWinShortcut(QStringLiteral("RasterRoomsRequest"));
     }
 private:
@@ -1107,7 +1115,7 @@ private:
     QVariantMap m_rooms;
     QRect m_veil;
     std::unique_ptr<QQuickView> m_veilView;
-    QString m_roomsRequest;
+    QStringList m_roomsRequests;                     // for rasterrooms, oldest first
     QRect m_surface;
     QVariantList m_previewItems;
     bool m_open = false;

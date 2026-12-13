@@ -1,41 +1,41 @@
 // Raster Left: the minimap of the rooms (KWin script "rasterrooms", the fractal window manager).
 //
-// A miniature to scale of how the free paper of the rooms desktop is divided: each docked
-// window is a field with its program's icon and its title, the rest is free paper. Only on the
-// rooms desktop, when there is a window on it. Where you are: the room that is zoomed into
-// has a bright finder frame, the rest of the minimap is dimmed (it follows keys and pinch, the
-// script reports every change). The active window's title is bright.
-//   hover a field            the window's live preview right of the bar; minimise and close
-//                            symbols at its top right (their place is kept free, nothing moves)
+// A miniature to scale of how the free paper of this desktop is divided: each docked window is a
+// field with its program's icon and its title, the rest is free paper. There when there is a
+// window on the desktop. Where you are: the room that is zoomed into has a bright finder frame,
+// the rest of the minimap is dimmed (it follows keys and pinch, the script reports every change).
+//   hover a field            its title takes the window's colour, here and in the list below (the
+//                            only colour; design system, "Fensterfarben"); the live preview right
+//                            of the bar; minimise and x (close) at its top right, their place is
+//                            kept free
 //   click on a field         one level in toward that window (like Meta+Shift+Down over it),
 //                            once the time for a double click is over
 //   double click             that window alone (like Meta+Z); on the field shown alone: one
 //                            level out
-//   right click (tablet: long press): selects a field, again: unselects it (a bright line
+//   middle click             closes the window
+//   right click (touch: long press): selects a field, again: unselects it (a bright line
 //                            inside). "Show selection (n)" under the minimap: only the selected
 //                            windows, in the arrangement they have among each other; nothing in
 //                            the rooms changes (out: everything as before; the other fields dim).
 //                            Dragging a selected field moves them all, as one room, to the edge
 //                            of another field; they stay a room. A plain click elsewhere, or on
 //                            free paper, unselects them all.
-//   free-floating windows lie over the fields where they are, as layers: back to front, the
-//                            front one a lighter grey, the ones behind darker. A click brings
-//                            one to the front (a maximised one: restores it)
-//   window colours (design system): only under the pointer, as a design tool outlines what
-//                            is there: the field or layer gets a frame in its window's colour
-//                            (also when its row in the list is hovered, and the row lights up
-//                            when its field or layer is)
-//   hover a program at the top: its fields light up
+//   free-floating windows lie over the fields where they are, as layers. A window covered by
+//                            another has no sign: only the part of an outline that is seen is
+//                            drawn. A click brings one to the front (a maximised one: restores it)
+//   hover a program at the top: the titles of its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto the middle of another: the two change places; onto its edge: docks it
-//                            there, on that side (a light half shows which side)
-//   drag a field out of the minimap: it floats again, where it was before it docked
+//                            there, on that side; out of the minimap: it floats again, where it
+//                            was before it docked. While it is dragged, the minimap shows exactly
+//                            what comes out (the script works it out with the same code that
+//                            does it); what does not fit says so, and nothing happens
 //   drag a divider (the line between two fields): both sides change, live
 // The right side (terminal), when it is open, is a field of its own at the right: only to keep
 // the scale, nothing to do with it.
 // The script sends the layout (rasterLeft.rooms) after every change; requests go back through
-// rasterLeft.roomsRequest. The fields are kept while only their places change (the repeater
-// counts them), so a drag that is going on is not cut off by the live updates.
+// rasterLeft.roomsRequest. Each field belongs to a window and stays while that is docked, so it
+// can glide to its new place, and a drag that is going on is not cut off by the live updates.
 import QtQuick
 import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
@@ -55,9 +55,9 @@ Item {
 
     visible: shown
     width: parent ? parent.width : 0
-    height: shown ? paper.height + (map.marked.length > 0 || fieldDrag.outside ? bar.rowHeight : 0) : 0
+    height: shown ? paper.height + (map.marked.length > 0 || fieldDrag.hint !== "" ? bar.rowHeight : 0) : 0
 
-    // An outline drawn solid where it is seen and dashed where other windows lie on it.
+    // An outline, drawn where it is seen: not where other windows lie on it.
     // covers: rects of the windows above, in parts of the paper; ox, oy: its place on the paper.
     component Outline: Shape {
         id: ol
@@ -68,12 +68,12 @@ Item {
         property real lineWidth: 1
         readonly property real pw: paper.width
         readonly property real ph: paper.height
-        readonly property var paths: {
+        readonly property string path: {
             const w = width, h = height, i = lineWidth / 2
             const cs = (covers || []).map(c => ({ x0: c.x * pw - ox, y0: c.y * ph - oy,
                                                  x1: (c.x + c.width) * pw - ox, y1: (c.y + c.height) * ph - oy }))
-            let solid = "", dashed = ""
-            // one edge: at (across), along 0..len; the parts a cover hides are dashed
+            let solid = ""
+            // one edge: at (across), along 0..len, without the parts a cover hides
             function edge(horizontal, at, len) {
                 const iv = []
                 for (const c of cs) {
@@ -91,23 +91,16 @@ Item {
                 const seg = (a, b) => horizontal ? "M " + a + " " + at + " L " + b + " " + at + " "
                                                  : "M " + at + " " + a + " L " + at + " " + b + " "
                 let pos = 0
-                for (const [a, b] of merged) { if (a > pos) solid += seg(pos, a); dashed += seg(a, b); pos = b }
+                for (const [a, b] of merged) { if (a > pos) solid += seg(pos, a); pos = b }
                 if (pos < len) solid += seg(pos, len)
             }
             if (w > 0 && h > 0) { edge(true, i, w); edge(true, h - i, w); edge(false, i, h); edge(false, w - i, h) }
-            return { solid: solid, dashed: dashed }
+            return solid
         }
         ShapePath {
             strokeColor: ol.colour; strokeWidth: ol.lineWidth; fillColor: "transparent"
             capStyle: ShapePath.FlatCap
-            PathSvg { path: ol.paths.solid }
-        }
-        ShapePath {
-            strokeColor: ol.colour; strokeWidth: ol.lineWidth; fillColor: "transparent"
-            capStyle: ShapePath.FlatCap
-            strokeStyle: ShapePath.DashLine
-            dashPattern: [3, 3]
-            PathSvg { path: ol.paths.dashed }
+            PathSvg { path: ol.path }
         }
     }
 
@@ -127,11 +120,23 @@ Item {
     property var marked: []
     function isMarked(id) { return marked.indexOf(id) >= 0 }
     readonly property bool group: marked.length >= 2
-    // a row in the list below is hovered: everything but its window dims
-    function listFocus(id) { return bar.hoverFromList && bar.hoveredWin !== "" && bar.hoveredWin !== id }
     readonly property var only: rooms.only || []        // a selection shown: the other fields dim
     function toggleMark(id) { marked = isMarked(id) ? marked.filter(m => m !== id) : marked.concat([id]) }
-    onFieldsChanged: if (marked.length) marked = marked.filter(id => fields.some(f => f.id === id))
+    onFieldsChanged: {
+        if (marked.length) marked = marked.filter(id => fields.some(f => f.id === id))
+        sync()
+    }
+    Component.onCompleted: sync()
+    // one row per docked window, kept as long as it is docked
+    ListModel { id: fieldIds }
+    function sync() {
+        for (let i = fieldIds.count - 1; i >= 0; --i) if (!fields.some(f => f.id === fieldIds.get(i).wid)) fieldIds.remove(i)
+        for (const f of fields) {
+            let there = false
+            for (let i = 0; i < fieldIds.count && !there; ++i) there = fieldIds.get(i).wid === f.id
+            if (!there) fieldIds.append({ wid: f.id })
+        }
+    }
 
     // the paper, to scale
     Rectangle {
@@ -149,23 +154,28 @@ Item {
         }
 
         Repeater {
-            model: map.fields.length
+            model: fieldIds
             delegate: Item {
                 id: field
-                required property int index
-                readonly property var f: map.fields[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
+                required property string wid
+                readonly property var f: map.fields.find(f => f.id === wid) || ({ id: "", x: 0, y: 0, width: 0, height: 0 })
                 readonly property var win: map.winOf(f.id)
                 readonly property bool marked: map.isMarked(f.id)
-                readonly property color colour: { const c = bar.colourOf(f.id); return c === "transparent" ? bar.ink : c }
                 readonly property bool held: fieldDrag.moved && (fieldDrag.id === f.id || (fieldDrag.group && marked))
                 readonly property bool hovered: area.containsMouse || closeArea.containsMouse || minArea.containsMouse
                 onHoveredChanged: {
                     if (hovered) bar.hoveredWin = f.id
                     else if (bar.hoveredWin === f.id) bar.hoveredWin = ""
                 }
-                // the fields of the program under the pointer at the top: the line bright
-                readonly property bool lit: hovered || bar.hoveredWin === f.id || (win !== null && win.app !== "" && win.app === bar.hoveredApp)
+                readonly property bool lit: hovered || bar.isLit(f.id, win ? win.app : "")
                 readonly property bool roomy: width >= 3 * bar.iconSize + 16 && height >= bar.iconSize + 8
+                readonly property bool closable: width >= 2 * bar.iconSize + 12 && height >= bar.iconSize + 8
+                // to its new place, like the windows themselves; a divider moves it live
+                readonly property bool gliding: bar.animate && f.id !== "" && !divide.active && !fieldDrag.moved
+                Behavior on x { enabled: field.gliding; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                Behavior on y { enabled: field.gliding; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: field.gliding; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                Behavior on height { enabled: field.gliding; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
                 x: f.x * paper.width; y: f.y * paper.height
                 width: f.width * paper.width; height: f.height * paper.height
                 opacity: held ? 0.4 : 1
@@ -175,24 +185,18 @@ Item {
                     anchors.fill: parent
                     color: "#000000"
                 }
-                // lit (hovered here or its row below, or its program at the top): the outline in
-                // the window's colour, as a design tool outlines what is under the pointer; the
-                // active window (also the one just moved) keeps its colour. Dashed where another
-                // window lies on it.
                 Outline {
-                    readonly property bool active: field.win !== null && field.win.active === true
                     anchors.fill: parent
                     covers: field.f.covers || []
                     ox: field.x; oy: field.y
-                    lineWidth: (field.lit || active ? 2 : 1) / bar.dpr
-                    colour: field.lit || active ? field.colour : bar.quieter
+                    lineWidth: 1 / bar.dpr
+                    colour: bar.quieter
                 }
-                // a selection shown and this one not in it, or a row below hovered that is not
-                // this window: dim
+                // a selection shown and this one not in it: dim
                 Rectangle {
                     anchors.fill: parent
                     z: 1
-                    visible: (map.only.length > 0 && map.only.indexOf(field.f.id) < 0) || map.listFocus(field.f.id)
+                    visible: map.only.length > 0 && map.only.indexOf(field.f.id) < 0
                     color: Qt.rgba(0, 0, 0, 0.6)
                 }
                 // selected: a bright line inside
@@ -212,7 +216,7 @@ Item {
                     visible: field.roomy && field.win !== null
                     source: field.win ? field.win.icon : ""
                     isMask: true
-                    color: title.color
+                    color: bar.quiet
                 }
                 Item {
                     id: minBox
@@ -222,28 +226,23 @@ Item {
                         anchors.fill: parent
                         source: "window-minimize"
                         isMask: true
-                        color: minArea.containsMouse ? bar.ink : bar.quiet
+                        color: minArea.containsMouse ? bar.ink : bar.quieter
                         opacity: field.hovered ? 1 : 0
                     }
                 }
                 Item {
                     id: closeBox
                     anchors { right: parent.right; top: parent.top; margins: 4 }
-                    width: field.roomy ? bar.iconSize : 0; height: bar.iconSize
-                    Kirigami.Icon {
-                        anchors.fill: parent
-                        source: "window-close"
-                        isMask: true
-                        color: closeArea.containsMouse ? bar.ink : bar.quiet
-                        opacity: field.hovered ? 1 : 0
-                    }
+                    width: field.closable ? bar.iconSize : 0; height: bar.iconSize
+                    Cross { visible: field.closable && field.hovered; hot: closeArea.containsMouse }
                 }
                 Text {
                     id: title
                     anchors { left: parent.left; right: parent.right; top: field.roomy ? fieldIcon.bottom : parent.top
                               bottom: parent.bottom; margins: 4 }
                     text: field.win ? bar.shortTitle(field.win.title, field.win.appName) : ""
-                    color: field.lit || (field.win && field.win.active) ? bar.ink : bar.quiet
+                    color: field.lit ? bar.colourOf(field.f.id) : bar.quiet
+                    Behavior on color { ColorAnimation { duration: bar.colourDuration } }
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     wrapMode: Text.Wrap
@@ -257,12 +256,17 @@ Item {
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                     preventStealing: true                // the bar's scrolling must not take the drag
-                    pressAndHoldInterval: 500
-                    // tablet: a long press selects (the press is not a drag or a click then)
-                    onPressAndHold: e => {
-                        if (e.button !== Qt.LeftButton || fieldDrag.moved || divide.active) return
-                        fieldDrag.cancel()
-                        map.toggleMark(field.f.id)
+                    // touch: a long press selects (the press is not a drag or a click then). Not
+                    // with the mouse: who holds a field a moment before dragging wants to drag
+                    TapHandler {
+                        acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+                        gesturePolicy: TapHandler.DragThreshold
+                        longPressThreshold: 0.5
+                        onLongPressed: {
+                            if (fieldDrag.moved || divide.active) return
+                            fieldDrag.cancel()
+                            map.toggleMark(field.f.id)
+                        }
                     }
                     cursorShape: !map.hoverDivider ? Qt.ArrowCursor : map.hoverDivider.dir === "h" ? Qt.SplitHCursor : Qt.SplitVCursor
                     function paperPoint(e) { return area.mapToItem(paper, e.x, e.y) }
@@ -313,7 +317,7 @@ Item {
                 MouseArea {
                     id: closeArea
                     anchors.fill: closeBox
-                    enabled: field.roomy
+                    enabled: field.closable
                     hoverEnabled: true
                     onClicked: if (field.win) bar.closeWindow(field.win)
                 }
@@ -342,15 +346,11 @@ Item {
             }
         }
 
-        // Free-floating windows, by one rule for front and back (KWin's stacking order):
-        //   in front of the docked windows it overlaps: a solid outline, its icon and title on a
-        //     small black label at its top left (as a design tool names a frame), no fill; it
-        //     can be clicked and dragged
-        //   behind a docked window: no label, it takes no clicks, the fields under it stay usable
-        // Every outline, of fields and layers alike, is dashed exactly where another window lies
-        // on it (KWin's stacking order; the script reports the covers), solid where it is seen.
-        // Colour only under the pointer: the outline in the window's colour.
-        // (counted, like the fields: a report must not remake the one being dragged)
+        // Free-floating windows, in KWin's stacking order: an outline where it is seen, no fill.
+        // In front of the docked windows it overlaps: its icon and title on a small black label
+        // at its top left (as a design tool names a frame); it can be clicked and dragged. Behind
+        // one: no label, it takes no clicks, the fields under it stay usable.
+        // (counted: a report must not remake the one being dragged)
         Repeater {
             model: (map.rooms.floating || []).length
             delegate: Item {
@@ -359,27 +359,30 @@ Item {
                 readonly property var modelData: (map.rooms.floating || [])[index] || ({ id: "", x: 0, y: 0, width: 0, height: 0, front: false })
                 readonly property var win: map.winOf(modelData.id)
                 readonly property bool front: modelData.front !== false
-                // 0: the frontmost of those in front
-                readonly property int depth: (map.rooms.floating || []).slice(index + 1).filter(o => o.front !== false).length
-                readonly property bool lit: layerArea.containsMouse || bar.hoveredWin === modelData.id
-                readonly property color colour: { const c = bar.colourOf(modelData.id); return c === "transparent" ? bar.ink : c }
+                readonly property bool hovered: layerArea.containsMouse || layerClose.containsMouse
+                onHoveredChanged: {
+                    if (hovered) bar.hoveredWin = modelData.id
+                    else if (bar.hoveredWin === modelData.id) bar.hoveredWin = ""
+                }
+                readonly property bool lit: hovered || bar.isLit(modelData.id, win ? win.app : "")
+                readonly property bool closable: front && width >= 2 * bar.iconSize + 12
                 readonly property bool held: fieldDrag.moved && fieldDrag.id === modelData.id
                 x: modelData.x * paper.width; y: modelData.y * paper.height
                 width: modelData.width * paper.width; height: modelData.height * paper.height
                 z: 2
-                opacity: held || map.listFocus(modelData.id) ? 0.4 : 1
+                opacity: held ? 0.4 : 1
                 Outline {
                     anchors.fill: parent
                     covers: layer.modelData.covers || []
                     ox: layer.x; oy: layer.y
-                    lineWidth: (layer.lit ? 2 : 1) / bar.dpr
-                    colour: layer.lit || (layer.win && layer.win.active) ? layer.colour : layer.front && layer.depth === 0 ? bar.quiet : bar.quieter
+                    lineWidth: 1 / bar.dpr
+                    colour: bar.quieter
                 }
                 // the label: black under icon and title, as wide as they need
                 Rectangle {
                     visible: layer.front && layer.win !== null
                     x: 1 / bar.dpr; y: 1 / bar.dpr
-                    width: Math.min(layer.width - 2 / bar.dpr, layerTitle.x + layerTitle.implicitWidth + 4)
+                    width: Math.min(layer.width - 2 / bar.dpr, layerTitle.x + layerTitle.implicitWidth + 4 + (layer.closable ? bar.iconSize + 4 : 0))
                     height: bar.iconSize + 8
                     color: "#000000"
                 }
@@ -390,17 +393,18 @@ Item {
                     visible: layer.front && layer.win !== null && layer.width >= bar.iconSize + 8
                     source: layer.win ? layer.win.icon : ""
                     isMask: true
-                    color: layerTitle.color
+                    color: bar.quiet
                 }
                 Text {
                     id: layerTitle
                     visible: layer.front
                     x: layerIcon.visible ? layerIcon.x + layerIcon.width + 4 : 4
-                    width: Math.max(0, Math.min(implicitWidth, layer.width - x - 4))
+                    width: Math.max(0, Math.min(implicitWidth, layer.width - x - 4 - (layer.closable ? bar.iconSize + 4 : 0)))
                     height: bar.iconSize + 8
                     verticalAlignment: Text.AlignVCenter
                     text: layer.win ? bar.shortTitle(layer.win.title, layer.win.appName) : ""
-                    color: layer.lit || (layer.win && layer.win.active) ? bar.ink : bar.quiet
+                    color: layer.lit ? bar.colourOf(layer.modelData.id) : bar.quiet
+                    Behavior on color { ColorAnimation { duration: bar.colourDuration } }
                     font.family: bar.labelFont
                     font.pixelSize: bar.labelSize
                     elide: Text.ElideRight
@@ -413,19 +417,36 @@ Item {
                     preventStealing: true
                     function paperPoint(e) { return layerArea.mapToItem(paper, e.x, e.y) }
                     onContainsMouseChanged: {
-                        if (containsMouse) { bar.hoveredWin = layer.modelData.id; if (layer.win && !fieldDrag.moved) bar.hovering(layer, [layer.win]) }
-                        else { if (bar.hoveredWin === layer.modelData.id) bar.hoveredWin = ""; bar.leaving(layer) }
+                        if (containsMouse) { if (layer.win && !fieldDrag.moved) bar.hovering(layer, [layer.win]) }
+                        else bar.leaving(layer)
                     }
-                    onPressed: e => fieldDrag.press(layer.modelData.id, paperPoint(e), true)
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                    onPressed: e => { if (e.button === Qt.LeftButton) fieldDrag.press(layer.modelData.id, paperPoint(e), true) }
                     onPositionChanged: e => { if (pressed) fieldDrag.move(paperPoint(e)) }
-                    onReleased: fieldDrag.release()
+                    onReleased: e => { if (e.button === Qt.LeftButton) fieldDrag.release() }
                     onCanceled: fieldDrag.cancel()
+                    onClicked: e => { if (e.button === Qt.MiddleButton && layer.win) bar.closeWindow(layer.win) }
+                }
+                // x: at the end of the label, its place is kept free
+                Item {
+                    id: layerCross
+                    x: layerTitle.x + layerTitle.width + 4; y: 4
+                    width: layer.closable ? bar.iconSize : 0; height: bar.iconSize
+                    Cross { visible: layer.closable && layer.hovered; hot: layerClose.containsMouse }
+                }
+                MouseArea {
+                    id: layerClose
+                    anchors.fill: layerCross
+                    enabled: layer.closable
+                    hoverEnabled: true
+                    onClicked: if (layer.win) bar.closeWindow(layer.win)
                 }
             }
         }
 
         // What a drop would give, before it is done: the layout as the script works it out
-        // (rooms.preview), over the minimap; the moved windows with the bright line.
+        // (rooms.preview), over the minimap: the docked windows, over them what floats then. The
+        // moved windows have the bright line.
         Rectangle {
             id: previewLayer
             readonly property var p: map.rooms.preview || null
@@ -435,7 +456,7 @@ Item {
             z: 4
             color: paper.color
             Repeater {
-                model: previewLayer.on ? previewLayer.p.fields : []
+                model: previewLayer.on ? previewLayer.p.fields.concat(previewLayer.p.loose || []) : []
                 delegate: Rectangle {
                     required property var modelData
                     readonly property var win: map.winOf(modelData.id)
@@ -443,14 +464,12 @@ Item {
                     x: modelData.x * paper.width; y: modelData.y * paper.height
                     width: modelData.width * paper.width; height: modelData.height * paper.height
                     color: "#000000"
-                    // what is being moved: in its window's colour, so it is clear what is handled
-                    readonly property color colour: { const c = bar.colourOf(modelData.id); return c === "transparent" ? bar.ink : c }
                     border.width: (moving ? 2 : 1) / bar.dpr
-                    border.color: moving ? colour : bar.quieter
+                    border.color: moving ? bar.ink : bar.quieter
                     Text {
                         anchors { fill: parent; margins: 4 }
                         text: parent.win ? bar.shortTitle(parent.win.title, parent.win.appName) : ""
-                        color: parent.moving ? bar.ink : bar.quiet
+                        color: parent.moving ? bar.colourOf(parent.modelData.id) : bar.quiet
                         font.family: bar.labelFont
                         font.pixelSize: bar.labelSize
                         wrapMode: Text.Wrap
@@ -496,25 +515,12 @@ Item {
             height: !d ? 0 : d.dir === "v" ? 2 / bar.dpr : d.height * paper.height
         }
 
-        // where a dragged field goes: the whole target (change places) or its half on that side
-        Rectangle {
-            readonly property var t: fieldDrag.target
-            readonly property bool full: t !== null && t.side === "middle"
-            visible: t !== null && !previewLayer.on
-            z: 3
-            color: bar.ink
-            opacity: 0.35
-            x: !t ? 0 : t.x * paper.width + (!full && t.side === "right" ? t.width * paper.width / 2 : 0)
-            y: !t ? 0 : t.y * paper.height + (!full && t.side === "bottom" ? t.height * paper.height / 2 : 0)
-            width: !t ? 0 : t.width * paper.width / (!full && (t.side === "left" || t.side === "right") ? 2 : 1)
-            height: !t ? 0 : t.height * paper.height / (!full && (t.side === "top" || t.side === "bottom") ? 2 : 1)
-        }
     }
 
     // A selection: show only it.
     Text {
         id: showSelection
-        visible: map.marked.length > 0 && !fieldDrag.outside
+        visible: map.marked.length > 0 && fieldDrag.hint === ""
         x: bar.pad
         anchors.top: paper.bottom
         height: bar.rowHeight
@@ -533,12 +539,12 @@ Item {
         }
     }
 
-    // Dragged out of the minimap: what will happen.
+    // Dragged out of the minimap: what will happen; or why nothing will.
     Text {
-        visible: fieldDrag.outside && !fieldDrag.floating
+        visible: fieldDrag.hint !== ""
         x: bar.pad
         anchors.top: paper.bottom
-        text: i18n("Release to float")
+        text: fieldDrag.hint
         color: bar.ink
         font.family: bar.labelFont
         font.pixelSize: bar.labelSize
@@ -558,6 +564,8 @@ Item {
         property var target: null            // {id, side ("middle": change places), x, y, width, height}
         property bool group: false           // a selected field: all selected ones go
         property string key: ""              // the drop asked about for a preview
+        readonly property bool refused: { const p = map.rooms.preview; return key !== "" && p !== undefined && p !== null && p.key === key && p.ok !== true }
+        readonly property string hint: refused ? i18n("Does not fit here") : moved && outside && !floating ? i18n("Release to float") : ""
         function press(id, p, floating) {
             fieldDrag.id = id; moved = false; outside = false; target = null; key = ""
             fieldDrag.floating = floating === true
@@ -577,7 +585,7 @@ Item {
         }
         function ask() {
             const q = request()
-            const k = q && !outside ? JSON.stringify(q) : ""
+            const k = q ? JSON.stringify(q) : ""
             if (k === key) return
             key = k
             rasterLeft.roomsRequest(k ? { op: "preview", of: Object.assign({ key: k }, q) } : { op: "preview" })
@@ -585,7 +593,7 @@ Item {
         function move(p) {
             if (id === "") return
             if (!moved && Math.hypot(p.x - pressX, p.y - pressY) < 6) return
-            if (!moved) { moved = true; bar.noPreview() }
+            if (!moved) { moved = true; clickLater.stop(); bar.noPreview() }
             outside = p.x < 0 || p.y < 0 || p.x > paper.width || p.y > paper.height
             target = null
             if (!outside) {

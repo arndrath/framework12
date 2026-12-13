@@ -1,7 +1,9 @@
 // Raster Rooms: KWin script, stage 1 of the fractal window manager (docking and rooms).
 //
-// Only on one virtual desktop (the second one; [Script-rasterrooms] Desktop=2) and only on the
-// built-in screen. The first desktop stays as it is.
+// On every virtual desktop, only on the built-in screen. Each desktop has its own room tree, zoom
+// and history; the functions below work on the one in use (`use`, `onDesk`).
+//
+// A new normal window docks by itself at the left (`arrive`): a raster of at most four quarters.
 //
 // Windows dock to each other: drag a window to the edge of another window (docked or free) and
 // it docks next to it (with a free one, the two make a room); drag it to the edge of the free
@@ -17,7 +19,7 @@
 // (`model`, below) and builds KWin's tiles from it after every change; sizes changed by hand
 // (dragging an edge) are read back first. On load the model is read from KWin's tiles, so a
 // reload keeps what is docked (KWin saves its tiles itself). A tree without windows is cleared:
-// the layout from KWin's tile editor that was there goes (install.fish keeps a copy).
+// the layout from KWin's tile editor that was there goes (rooms.fish keeps a copy).
 //
 // Not docked: dialogs and other transient windows, windows that cannot be moved or resized,
 // the sides, the rulers, KRunner, and every program in [Script-rasterrooms] Exclude= (resource
@@ -33,12 +35,12 @@ const DEBUG = readConfig("Debug", false);
 function log(msg) { if (DEBUG) console.warn("rasterrooms: " + msg); }
 
 const SCREEN = readConfig("Screen", "eDP-1");
-const DESKTOP_NO = readConfig("Desktop", 2);           // 1-based, like KDE's settings
 const EXCLUDE = String(readConfig("Exclude", "")).split(",").map(s => s.trim()).filter(s => !!s);
 const EDGE = 24;              // px from the edge of the free paper: dock next to everything
 const BAND = 0.3;             // part of a docked window's width / height near its edge: dock beside it
 const MIN_SHARE = 0.15, MAX_SHARE = 0.5;
 const DOCK_LAYER = 3;
+const SIDES = ["left", "right", "top", "bottom"];
 
 // raster-left: the minimap and the veil (the room a dock or a zoom would take, drawn over the
 // screen: the rest half under paper, the active line round it; clicks go through). KWin's own
@@ -54,16 +56,46 @@ function veil(r) {
     callDBus(...LEFT, "setVeil", v[0], v[1], v[2], v[3]);
 }
 
+// The desktop in use, and what it has. Handlers run on the shown desktop (`here`) or on the one a
+// window is on (`onDesk`); what is not in use waits in `states`.
+let cur = null;
 let model = { kind: "free" };
-let enabled = true;
 let tileOf = new Map();       // model node -> KWin tile, from the last build
+let zoom = null;              // windows the zoom shows, or null: everything
+let back = [], ahead = [];    // the history: zooms (arrays of windows, or null)
+let preview = null;           // a drop in the minimap worked out: {key, ok, fields} (previewOf)
+const states = new Map();     // desktop -> {model, tileOf, zoom, back, ahead, preview}
+function use(d) {
+    if (d === cur) return;
+    if (cur) states.set(cur, { model: model, tileOf: tileOf, zoom: zoom, back: back, ahead: ahead, preview: preview });
+    cur = d;
+    const s = states.get(d) || { model: { kind: "free" }, tileOf: new Map(), zoom: null, back: [], ahead: [], preview: null };
+    model = s.model; tileOf = s.tileOf; zoom = s.zoom; back = s.back; ahead = s.ahead; preview = s.preview;
+}
+function onDesk(d, fn) {
+    const was = cur;
+    use(d);
+    try { return fn(); } finally { if (was && workspace.desktops.indexOf(was) >= 0) use(was); }
+}
+// a handler that works on the desktop that is shown
+function here(fn) { return (...a) => onDesk(workspace.currentDesktop, () => fn(...a)); }
+function deskOf(w) { return !w.onAllDesktops && w.desktops.length === 1 ? w.desktops[0] : null; }
+// the desktop whose rooms hold the window, or null
+function deskHolding(w) { return workspace.desktops.find(d => onDesk(d, () => !!find(w))) || null; }
+
+let enabled = true;
+let paused = false;           // tablet mode: the script "raster" maximises every window
 let building = false;
+let drag = null;               // a window being dragged: {w, from, undo, target} (see below)
+let dropped = null;           // the drag that just ended: {w, undo, before, t}
+let sizing = null;            // a docked window being resized: {w, old: its tile's geometry}
+let unmaximizing = false;     // the script takes a window out of maximised itself
 const floatGeo = new Map();   // window -> its geometry before it docked (for "float all")
 
 // ---- where -----------------------------------------------------------------------------------
 
 function output() { return workspace.screens.find(o => o.name === SCREEN) || null; }
-function desktop() { return workspace.desktops[DESKTOP_NO - 1] || null; }
+function desktop() { return cur; }
 function root() {
     const o = output(), d = desktop();
     return o && d ? workspace.rootTile(o, d) : null;
@@ -74,7 +106,7 @@ function onRoomsDesktop(w) {
     return !!d && !w.onAllDesktops && w.desktops.length === 1 && w.desktops[0] === d
         && !!w.output && w.output.name === SCREEN;
 }
-function roomsShown() { return enabled && workspace.currentDesktop === desktop(); }
+function roomsShown() { return enabled && !paused && workspace.currentDesktop === desktop(); }
 
 function dockable(w) {
     return w && !w.deleted && w.normalWindow && !w.transient && w.moveable && w.resizeable
@@ -263,29 +295,75 @@ function dockPair(w, target, side) {
 // up, across it the biggest counts. A dock that would not fit is not offered (no veil, the
 // window stays free). When the free paper shrinks later (a side opens), what does not fit any
 // more keeps its minimum size and KWin lets it reach over its neighbour.
+//
+// KWin's tiles have a minimum of their own: 15 % of the free paper. A tile that would get smaller
+// is left as it was, so every window (and piece of free paper) counts at least that much.
+const TILE_MIN = 0.15;
+function leastTile(axis) {
+    const a = area(), g = grid();
+    return (Math.floor((axis === "h" ? a.width : a.height) * TILE_MIN / g) + 1) * g;
+}
 function minLen(n, axis) {
-    if (n.kind === "free" || (n.kind === "win" && n.hidden)) return 0;
-    if (n.kind === "win") return axis === "h" ? n.w.minSize.width : n.w.minSize.height;
+    if (n.kind === "win" && n.hidden) return 0;
+    if (n.kind === "free") return leastTile(axis);
+    if (n.kind === "win") {
+        const g = grid();
+        return Math.max(leastTile(axis), Math.ceil((axis === "h" ? n.w.minSize.width : n.w.minSize.height) / g - 0.01) * g);
+    }
     const vis = n.kids.filter(visible);
     return n.dir === axis ? vis.reduce((a, k) => a + minLen(k, axis), 0) : Math.max(0, ...vis.map(k => minLen(k, axis)));
 }
 function fits(n, w, h) {
     return minLen(n, "h") <= w + 1 && minLen(n, "v") <= h + 1;
 }
-// Sizes of a room's visible kids raised to their minimums, taken from those with room to spare.
-function keepMins(n, len) {
-    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
-    const total = vis.reduce((a, i) => a + n.sizes[i], 0);
-    const mins = vis.map(i => minLen(n.kids[i], n.dir) / Math.max(1, len) * total);
-    if (mins.reduce((a, b) => a + b, 0) > total) return;          // does not fit: as it is
+// The parts of a room's visible kids (sum 1), raised to their minimums, taken from those with
+// room to spare. n.sizes stay as they are: what was wished for.
+function keptSizes(n, vis, len) {
+    const sizes = scale(vis.map(i => n.sizes[i]));
+    const mins = vis.map(i => minLen(n.kids[i], n.dir) / Math.max(1, len));
+    if (mins.reduce((a, b) => a + b, 0) > 1 + 1e-9) return sizes;   // does not fit: as it is
     for (let round = 0; round < 4; ++round) {
         let need = 0, spare = 0;
-        vis.forEach((i, j) => { if (n.sizes[i] < mins[j]) need += mins[j] - n.sizes[i]; else spare += n.sizes[i] - mins[j]; });
-        if (need <= 1e-6 || spare <= 0) return;
+        sizes.forEach((s, j) => { if (s < mins[j]) need += mins[j] - s; else spare += s - mins[j]; });
+        if (need <= 1e-6 || spare <= 0) break;
+        sizes.forEach((s, j) => { sizes[j] = s < mins[j] ? mins[j] : s - (s - mins[j]) / spare * Math.min(need, spare); });
+    }
+    return sizes;
+}
+// Where everything goes: node -> rect (px from the free paper's corner) for every shown node of
+// n. The one place that says so: the tiles, the veil, the minimap and its preview all use it, so
+// what a preview shows is what comes out.
+//
+// Each edge between two tiles lies on whole device pixels (and whole logical px): otherwise KWin
+// rounds each window on its own and a hairline of paper shows between two of them (at 125 % a
+// logical px is 1.25 device px: 659 px are 823.75).
+function layoutOf(n) {
+    const a = area(), g = grid(), out = new Map();
+    (function lay(n, r) {
+        out.set(n, r);
+        if (n.kind !== "split") return;
+        const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+        if (vis.length === 1) { lay(n.kids[vis[0]], r); return; }
+        const h = n.dir === "h", len = h ? r.width : r.height, start = h ? r.x : r.y, origin = h ? a.x : a.y;
+        const sizes = keptSizes(n, vis, len);
+        let acc = 0, at = start;
         vis.forEach((i, j) => {
-            if (n.sizes[i] < mins[j]) n.sizes[i] = mins[j];
-            else n.sizes[i] -= (n.sizes[i] - mins[j]) / spare * Math.min(need, spare);
+            acc += sizes[j] * len;
+            const end = j === vis.length - 1 ? start + len : Math.round((origin + start + acc) / g) * g - origin;
+            lay(n.kids[i], h ? { x: at, y: r.y, width: end - at, height: r.height } : { x: r.x, y: at, width: r.width, height: end - at });
+            at = end;
         });
+    })(n, { x: 0, y: 0, width: a.width, height: a.height });
+    return out;
+}
+// The sizes as they are laid out into the model, before an edge is moved by hand.
+function settle() {
+    for (const [n, r] of layoutOf(model)) {
+        if (n.kind !== "split") continue;
+        const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
+        const total = vis.reduce((a, i) => a + n.sizes[i], 0);
+        const sizes = keptSizes(n, vis, n.dir === "h" ? r.width : r.height);
+        vis.forEach((i, j) => n.sizes[i] = sizes[j] * total);
     }
 }
 
@@ -312,44 +390,47 @@ function readBack(n) {
             const total = vis.reduce((a, i) => a + n.sizes[i], 0);
             const got = vis.map(i => { const kt = tileOf.get(n.kids[i]); const r = kt ? kt.relativeGeometry : null;
                                        return r ? (h ? r.width / pr.width : r.height / pr.height) : NaN; });
-            if (got.every(g => g > 0 && isFinite(g))) vis.forEach((i, j) => n.sizes[i] = got[j] * total);
+            const asBuilt = n.built && n.built.length === got.length && got.every((g, j) => Math.abs(g - n.built[j]) < 0.002);
+            if (!asBuilt && got.every(g => g > 0 && isFinite(g))) vis.forEach((i, j) => n.sizes[i] = got[j] * total);
         } catch (e) { log("read back: " + e); }
     }
     n.kids.forEach(readBack);
 }
 
-function place(n, t) {
+function place(n, t, L) {
     tileOf.set(n, t);
-    if (n.kind === "win") { if (!n.hidden) { if (!floatGeo.has(n.w)) floatGeo.set(n.w, rect(n.w.frameGeometry)); t.manage(n.w); } return; }
+    if (n.kind === "win") {
+        if (n.hidden) return;
+        if (!floatGeo.has(n.w)) floatGeo.set(n.w, rect(n.w.frameGeometry));
+        t.manage(n.w);
+        return;
+    }
     if (n.kind === "free") return;
     const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
     if (!vis.length) return;
-    if (vis.length === 1) { place(n.kids[vis[0]], t); return; }
-    const code = n.dir === "h" ? 1 : 2;
-    let tiles = t.split(code);
-    while (tiles && tiles.length < vis.length) {
-        const more = tiles[tiles.length - 1].split(code);
-        tiles = tiles.slice(0, -1).concat(more);
+    if (vis.length === 1) { place(n.kids[vis[0]], t, L); return; }
+    // Split off one tile after the other and give it its size at once: what is left is then
+    // always big enough for the rest. (KWin does not split a tile into halves under its minimum,
+    // and leaves a tile as it is when it or its neighbour would get smaller than that.)
+    const code = n.dir === "h" ? 1 : 2, pr = t.relativeGeometry;
+    const a = area(), h = n.dir === "h", full = h ? a.width : a.height, least = TILE_MIN + 1e-4;
+    const end = h ? pr.x + pr.width : pr.y + pr.height;
+    const tiles = [];
+    let rest = t, at = h ? pr.x : pr.y;
+    for (let j = 0; j < vis.length - 1; ++j) {
+        const two = rest.split(code);
+        if (!two || two.length !== 2) { console.warn("rasterrooms: could not split a tile"); return; }
+        const r = L.get(n.kids[vis[j]]), want = (h ? r.x + r.width : r.y + r.height) / full;
+        const e = Math.max(at + least, Math.min(end - least * (vis.length - 1 - j), want));
+        two[0].relativeGeometry = h ? { x: at, y: pr.y, width: e - at, height: pr.height }
+                                    : { x: pr.x, y: at, width: pr.width, height: e - at };
+        tiles.push(two[0]);
+        rest = two[1];
+        at = e;
     }
-    if (!tiles || tiles.length !== vis.length) { console.warn("rasterrooms: could not split a tile"); return; }
-    const pr = t.relativeGeometry, ag = t.absoluteGeometry;
-    keepMins(n, n.dir === "h" ? ag.width : ag.height);
-    const sizes = scale(vis.map(i => n.sizes[i]));
-    // Each edge between two tiles on whole device pixels (and whole logical px): otherwise KWin
-    // rounds each window on its own and a hairline of paper shows between two of them (at 125 %
-    // a logical px is 1.25 device px: 659 px are 823.75).
-    const h = n.dir === "h", a0 = h ? ag.x : ag.y, alen = h ? ag.width : ag.height;
-    const r0 = h ? pr.x : pr.y, rlen = h ? pr.width : pr.height, g = grid();
-    let acc = 0, prev = r0;
-    for (let j = 0; j < tiles.length - 1; ++j) {
-        acc += sizes[j] * alen;
-        const edge = Math.round((a0 + acc) / g) * g;
-        const rel = r0 + (edge - a0) / alen * rlen;
-        tiles[j].relativeGeometry = h ? { x: prev, y: pr.y, width: rel - prev, height: pr.height }
-                                      : { x: pr.x, y: prev, width: pr.width, height: rel - prev };
-        prev = rel;
-    }
-    vis.forEach((i, j) => place(n.kids[i], tiles[j]));
+    tiles.push(rest);
+    n.built = tiles.map(k => h ? k.relativeGeometry.width / pr.width : k.relativeGeometry.height / pr.height);
+    vis.forEach((i, j) => place(n.kids[i], tiles[j], L));
 }
 
 // The smallest step in logical px that is a whole number of device pixels (125 %: 4 px = 5).
@@ -359,27 +440,35 @@ function grid() {
     return 1;
 }
 
-// Build KWin's tiles from the model. Off: no tiles, every window back where it was.
+// Build KWin's tiles from the model. Off: no tiles, every window back where it was. Tablet mode:
+// nothing, the rooms are built again when it ends.
 function build() {
     const r = root();
+    keepAges();
     if (!r) return;
+    if (paused) { report(); return; }
     building = true;
+    clearTiles(r);
+    if (enabled) {
+        const z = zoomNode();
+        place(z || model, r, layoutOf(z || model));
+        if (z && cur === workspace.currentDesktop) raise(z);
+    } else {
+        for (const w of windowsIn(model)) {
+            if (!w.deleted && floatGeo.has(w)) w.frameGeometry = floatGeo.get(w);
+            floatGeo.delete(w);
+        }
+    }
+    building = false;
+    log("built " + describe(model));
+    report();
+}
+function clearTiles(r) {
     // windows out of their tiles first: a removed tile hands its windows to its parent
     (function out(t) { for (const w of [...t.windows]) t.unmanage(w); for (const k of t.tiles) out(k); })(r);
     for (const k of [...r.tiles]) k.remove();
     r.padding = 0;
     tileOf = new Map();
-    if (enabled) {
-        const z = zoomNode();
-        place(z || model, r);
-        if (z) raise(z);
-    } else {
-        for (const [w, g] of floatGeo) if (!w.deleted) w.frameGeometry = g;
-        floatGeo.clear();
-    }
-    building = false;
-    log("built " + describe(model));
-    report();
 }
 function describe(n) {
     if (n.kind === "win") return (n.hidden ? "(" : "") + n.w.resourceClass + (n.hidden ? ")" : "");
@@ -411,10 +500,6 @@ function readTiles(t) {
 // under the pointer), Meta+Z the active window alone (again: back), Meta+Shift+Z everything,
 // Meta+Ctrl+, back, Meta+Ctrl+. forward, Meta+Alt+, / Meta+Alt+. the room before / after. Meta + pinch with two fingers (InputActions) gives the level steps.
 
-let zoom = null;               // windows the zoom shows, or null: everything
-let preview = null;            // a drop in the minimap worked out: {key, ok, fields} (previewOf)
-let drag = null;               // a window being dragged: {w, from, undo, target} (see below)
-const back = [], ahead = [];   // the history: zooms (arrays of windows, or null)
 
 function contains(n, w) { return windowsIn(n).indexOf(w) >= 0; }
 function parentOf(node, n, p) {
@@ -467,7 +552,8 @@ function raise(n) {
 // Without the effect (no reply in 150 ms), fn runs anyway.
 function glide(fn) {
     let done = false;
-    const run = () => { if (!done) { done = true; fn(); } };
+    const d = cur;
+    const run = () => { if (!done) { done = true; if (workspace.desktops.indexOf(d) >= 0) onDesk(d, fn); } };
     callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "RasterRoomsGlide", run);
     const t = new QTimer();
     t.singleShot = true;
@@ -571,7 +657,7 @@ function unzoom() {
     return true;
 }
 
-workspace.windowActivated.connect(w => {
+workspace.windowActivated.connect(here(w => {
     if (building || !w || !roomsShown()) return;
     const n = zoomNode();
     if (!n || contains(n, w) || !find(w)) return;
@@ -579,16 +665,16 @@ workspace.windowActivated.connect(w => {
     let p = n;                                           // out until it is in it
     while (p && p !== model && !contains(p, w)) p = parentOf(p);
     zoomTo(p && p !== model ? windowsIn(p) : null);
-});
+}));
 
-registerShortcut("RasterRoomsOut", "Raster Rooms: Zoom One Level Out", "Meta+Shift+Up", () => { if (roomsShown()) zoomOut(); });
-registerShortcut("RasterRoomsIn", "Raster Rooms: Zoom One Level In", "Meta+Shift+Down", () => { if (roomsShown()) zoomIn(); });
-registerShortcut("RasterRoomsAlone", "Raster Rooms: Window Alone", "Meta+Z", () => { if (roomsShown()) zoomAlone(); });
-registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Shift+Z", () => { if (roomsShown()) zoomTo(null); });
-registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+Ctrl+,", () => { if (roomsShown()) zoomBack(); });
-registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+Ctrl+.", () => { if (roomsShown()) zoomAhead(); });
-registerShortcut("RasterRoomsPrevious", "Raster Rooms: Previous Room", "Meta+Alt+,", () => { if (roomsShown()) zoomNeighbour(-1); });
-registerShortcut("RasterRoomsNext", "Raster Rooms: Next Room", "Meta+Alt+.", () => { if (roomsShown()) zoomNeighbour(1); });
+registerShortcut("RasterRoomsOut", "Raster Rooms: Zoom One Level Out", "Meta+Shift+Up", here(() => { if (roomsShown()) zoomOut(); }));
+registerShortcut("RasterRoomsIn", "Raster Rooms: Zoom One Level In", "Meta+Shift+Down", here(() => { if (roomsShown()) zoomIn(); }));
+registerShortcut("RasterRoomsAlone", "Raster Rooms: Window Alone", "Meta+Z", here(() => { if (roomsShown()) zoomAlone(); }));
+registerShortcut("RasterRoomsAll", "Raster Rooms: Show All", "Meta+Shift+Z", here(() => { if (roomsShown()) zoomTo(null); }));
+registerShortcut("RasterRoomsBack", "Raster Rooms: Back", "Meta+Ctrl+,", here(() => { if (roomsShown()) zoomBack(); }));
+registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+Ctrl+.", here(() => { if (roomsShown()) zoomAhead(); }));
+registerShortcut("RasterRoomsPrevious", "Raster Rooms: Previous Room", "Meta+Alt+,", here(() => { if (roomsShown()) zoomNeighbour(-1); }));
+registerShortcut("RasterRoomsNext", "Raster Rooms: Next Room", "Meta+Alt+.", here(() => { if (roomsShown()) zoomNeighbour(1); }));
 
 // While Meta is held, the veil (the same as for docking) shows the room that one level in
 // would open. InputActions tells the script: a keyboard trigger on Meta alone (and Meta+Shift)
@@ -599,24 +685,150 @@ let metaHeld = false;
 const metaSafety = new QTimer();         // should the end never come
 metaSafety.singleShot = true;
 metaSafety.interval = 30000;
-metaSafety.timeout.connect(() => { metaHeld = false; metaOutline(); });
+metaSafety.timeout.connect(here(() => { metaHeld = false; metaOutline(); }));
 function metaOutline() {
     if (drag) return;
     const k = metaHeld && roomsShown() ? zoomInTarget() : null;
     const t = k ? tileOf.get(k) : null;
     veil(t ? rect(t.absoluteGeometry) : null);
 }
-registerShortcut("RasterRoomsMetaDown", "Raster Rooms (internal): Meta pressed", "", () => {
+registerShortcut("RasterRoomsMetaDown", "Raster Rooms (internal): Meta pressed", "", here(() => {
     metaHeld = true;
     metaSafety.start();
     metaOutline();
-});
-registerShortcut("RasterRoomsMetaUp", "Raster Rooms (internal): Meta released", "", () => {
+}));
+registerShortcut("RasterRoomsMetaUp", "Raster Rooms (internal): Meta released", "", here(() => {
     metaHeld = false;
     metaSafety.stop();
     metaOutline();
+}));
+workspace.cursorPosChanged.connect(here(() => { if (metaHeld) metaOutline(); }));
+
+// ---- new windows ------------------------------------------------------------------------------
+//
+// A new normal window always comes to the left, in a raster of at most four quarters (2 x 2):
+//   1  left half, the rest stays free
+//   2  new left half, the older one right half
+//   3  new left half, the one before right top, the oldest right bottom
+//   4  new left top, the one before moves down in its column, the right side stays
+//   5+ as 4; before, the oldest docked window is minimised
+// What already lies right stays (a column of two keeps its order and its sizes). Minimum sizes
+// count: columns get uneven if that is enough; otherwise the oldest windows are minimised until
+// it fits; does it not fit next to a single one either, the new window stays free.
+// Old and new: when a window docked (a window that comes back from minimised counts as new).
+
+const MAX_SHOWN = 4;
+const age = new Map();        // docked window -> number, higher = docked later
+let ages = 0;
+function keepAges() { for (const w of windowsIn(model)) if (!age.has(w)) age.set(w, ++ages); }
+function newestFirst(ws) { return ws.slice().sort((a, b) => (age.get(b) || 0) - (age.get(a) || 0)); }
+
+// The room tree with w new in it; ws: the windows shown there before, newest first, at most three.
+function raster(w, ws) {
+    const column = (a, b) => split("v", [win(a), win(b)], [0.5, 0.5]);
+    const two = n => n.kind === "split" && n.dir === "v" && n.kids.length === 2 && n.kids.every(k => k.kind === "win");
+    if (!ws.length) return split("h", [win(w), free()], [0.5, 0.5]);
+    if (ws.length === 1) return split("h", [win(w), win(ws[0])], [0.5, 0.5]);
+    const now = tidy(only(ws));
+    if (ws.length === 2) return split("h", [win(w), two(now) ? now : column(ws[0], ws[1])], [0.5, 0.5]);
+    if (now.kind === "split" && now.dir === "h" && now.kids.length === 2) {
+        const [l, r] = now.kids;
+        if (l.kind === "win" && two(r)) return split("h", [column(w, l.w), r], now.sizes);
+        if (r.kind === "win" && two(l)) {
+            // The older one goes across: to the place that was the oldest's (the right window
+            // stays where it is), or in its own row if that has the whole column.
+            const top = l.kids[0].w, bottom = l.kids[1].w, older = newestFirst([top, bottom])[1];
+            const a = area(), g = rectOf(model, r.w), whole = !g || g.height > 0.75 * a.height;
+            const above = whole ? older === top : g.y > a.y + 1;
+            return split("h", [column(w, older === top ? bottom : top), above ? column(older, r.w) : column(r.w, older)], now.sizes);
+        }
+    }
+    return split("h", [column(w, ws[0]), column(ws[1], ws[2])], [0.5, 0.5]);
+}
+
+const places = new Map();     // minimised window -> {desk, rect (parts of the free paper)}: where it was
+function rememberPlace(w) {
+    const r = layoutOf(model), a = area();
+    for (const [n, q] of r) if (n.kind === "win" && n.w === w)
+        places.set(w, { desk: cur, x: q.x / a.width, y: q.y / a.height, width: q.width / a.width, height: q.height / a.height });
+}
+
+// A window docks at the left. True: it is docked.
+function arrive(w) {
+    const a = area(), gone = [];
+    unzoom();
+    readBack(model);
+    let ws = newestFirst(shownIn(model).filter(o => o !== w));
+    while (ws.length >= MAX_SHOWN) gone.push(ws.pop());
+    let m = raster(w, ws);
+    while (!fits(m, a.width, a.height) && ws.length > 1) { gone.push(ws.pop()); m = raster(w, ws); }
+    if (!fits(m, a.width, a.height)) {
+        // alone, and too wide for free paper next to it: it takes all
+        if (ws.length || !fits(win(w), a.width, a.height)) { log("does not fit: " + w.caption); build(); return false; }
+        m = win(w);
+    }
+    if (!floatGeo.has(w)) floatGeo.set(w, rect(w.frameGeometry));
+    places.delete(w);
+    age.delete(w);
+    for (const o of gone) { rememberPlace(o); age.delete(o); }
+    model = m;
+    log("new " + w.caption + ": " + describe(model));
+    glide(() => {
+        for (const o of gone) if (!o.deleted) o.minimized = true;      // no longer in the rooms: nothing else follows
+        build();
+    });
+    return true;
+}
+// Back where it was before it was minimised, if there is room: the dock next to a shown window
+// that gives it the same place again. Otherwise it comes as a new one.
+function comeBack(w) {
+    const p = places.get(w), a = area();
+    places.delete(w);
+    unzoom();
+    const shown = shownIn(model);
+    if (p && p.desk === cur && shown.length && shown.length < MAX_SHOWN) {
+        readBack(model);
+        const saved = model;
+        let best = null;
+        for (const t of shown) for (const side of SIDES) {
+            model = clone(saved);
+            dockBeside(w, t, side);
+            if (!fits(model, a.width, a.height)) continue;
+            const r = rectOf(model, w);
+            const off = Math.max(Math.abs((r.x - a.x) / a.width - p.x), Math.abs((r.y - a.y) / a.height - p.y),
+                                 Math.abs(r.width / a.width - p.width), Math.abs(r.height / a.height - p.height));
+            if (off < 0.08 && (!best || off < best.off)) best = { off: off, model: model };
+        }
+        model = saved;
+        if (best) { age.delete(w); model = best.model; glide(build); return; }
+    }
+    arrive(w);
+}
+
+// New windows wait a moment (KWin and the other scripts are done with them then), longer while
+// something is dragged or while the laptop is folded (tablet mode).
+const waiting = [];
+const arriveTimer = new QTimer();
+arriveTimer.singleShot = true;
+arriveTimer.interval = 20;
+arriveTimer.timeout.connect(() => {
+    if (paused) return;                                  // setPaused starts it again
+    if (drag || sizing) { arriveTimer.start(); return; }
+    const w = waiting.shift();
+    if (waiting.length) arriveTimer.start();
+    if (!w || w.deleted || !enabled || w.minimized) return;
+    const d = deskOf(w);
+    if (d) onDesk(d, () => {
+        if (find(w) || !dockable(w)) return;
+        if (w.maximizeMode !== 0) { unmaximizing = true; w.setMaximize(false, false); unmaximizing = false; }
+        arrive(w);
+    });
 });
-workspace.cursorPosChanged.connect(() => { if (metaHeld) metaOutline(); });
+function comes(w) {
+    if (!w.normalWindow || w.transient || waiting.indexOf(w) >= 0) return;
+    waiting.push(w);
+    arriveTimer.start();
+}
 
 // ---- dragging: where it would dock -----------------------------------------------------------
 
@@ -637,22 +849,10 @@ function edgesOff(off) {
     }
 }
 
-// Where a window is in a model, laid out on the free paper (minimums kept, as build() does).
-function rectOf(n, w, r) {
-    if (n.kind === "win") return n.w === w ? r : null;
-    if (n.kind !== "split") return null;
-    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
-    if (vis.length === 1) return rectOf(n.kids[vis[0]], w, r);
-    keepMins(n, n.dir === "h" ? r.width : r.height);
-    const sizes = scale(vis.map(i => n.sizes[i]));
-    let at = n.dir === "h" ? r.x : r.y;
-    for (let j = 0; j < vis.length; ++j) {
-        const len = sizes[j] * (n.dir === "h" ? r.width : r.height);
-        const kr = n.dir === "h" ? { x: at, y: r.y, width: len, height: r.height } : { x: r.x, y: at, width: r.width, height: len };
-        const got = rectOf(n.kids[vis[j]], w, kr);
-        if (got) return got;
-        at += len;
-    }
+// Where a window is in a model, on the screen.
+function rectOf(n, w) {
+    const a = area();
+    for (const [k, r] of layoutOf(n)) if (k.kind === "win" && k.w === w) return { x: a.x + r.x, y: a.y + r.y, width: r.width, height: r.height };
     return null;
 }
 
@@ -690,7 +890,7 @@ function targetAt(p, w) {
     model = clone(model);
     apply(w, t);
     const ok = fits(model, a.width, a.height);
-    const r = ok ? rectOf(clone(model), w, rect(a)) : null;
+    const r = ok ? rectOf(model, w) : null;
     model = saved;
     if (!r) return null;
     t.rect = r;
@@ -705,7 +905,6 @@ function apply(w, t) {
 
 // Resizing a docked window: KWin takes it out of its tile. Afterwards the edge it moved goes
 // into the model (the neighbour on that side gives or takes the difference) and it docks again.
-let sizing = null;        // {w, old: its tile's geometry}
 function path(w, n, out) {
     n = n || model; out = out || [];
     if (n.kind === "win") return n.w === w ? out : null;
@@ -718,6 +917,7 @@ function path(w, n, out) {
 function resized(w, old, now) {
     const p = path(w);
     if (!p) return;
+    settle();
     for (const axis of ["h", "v"]) {
         const s0 = axis === "h" ? old.x : old.y, l0 = axis === "h" ? old.width : old.height;
         const s1 = axis === "h" ? now.x : now.y, l1 = axis === "h" ? now.width : now.height;
@@ -777,6 +977,7 @@ function dragFinished(w) {
         return;
     }
     if (!drag || drag.w !== w) return;
+    if (w.minimized && drag.undo) { minimisedInDrag(w); return; }
     const d = drag;
     drag = null;
     veil(null);
@@ -789,10 +990,28 @@ function dragFinished(w) {
         build();
         return;
     }
-    if (!d.target) return;                                // free on the paper (KWin gave it its own size back)
+    if (!d.target) {                                      // free on the paper (KWin gave it its own size back)
+        if (d.undo) dropped = { w: w, undo: d.undo, before: d.before, t: Date.now() };
+        return;
+    }
     floatGeo.set(w, d.before || d.from);
     if (d.target.kind === "pair" && !floatGeo.has(d.target.target)) floatGeo.set(d.target.target, rect(d.target.target.frameGeometry));
     apply(w, d.target);
+    glide(build);
+}
+
+// Dragged onto the left bar, the script "raster" minimises it: like the minimise button, it
+// keeps its place.
+function minimisedInDrag(w) {
+    const d = drag && drag.w === w ? drag : dropped;
+    drag = null; dropped = null;
+    veil(null);
+    edgesOff(false);
+    model = deserialise(JSON.parse(d.undo));
+    if (d.before) floatGeo.set(w, d.before);
+    rememberPlace(w);
+    const f = find(w);
+    if (f) f.node.hidden = true;
     glide(build);
 }
 
@@ -821,28 +1040,12 @@ function deserialise(o) {
 // "RasterRoomsRequest"; the script then fetches it (takeRoomsRequest): {op: "in", win} one level
 // in toward that window, {op: "alone", win} that window alone, {op: "all"}, {op: "swap", win,
 // target} the two change places, {op: "divide", path, index, at} a divider dragged (live), {op: "dock", win, target, side} next to that window (docked
-// or free), {op: "undock", win} free again, where it was before it docked.
+// or free), {op: "undock", win} free again, where it was before it docked,
+// {op: "closing", win} the bar asked it to close.
 
 function idOf(w) { return w.internalId.toString(); }
 function byId(id) { return workspace.windowList().find(w => idOf(w) === id && !w.deleted) || null; }
 
-// node -> its rect, for every shown node of n laid out in r
-function rects(n, r, out) {
-    out = out || new Map();
-    out.set(n, r);
-    if (n.kind !== "split") return out;
-    const vis = n.kids.map((k, i) => i).filter(i => visible(n.kids[i]));
-    if (vis.length === 1) { rects(n.kids[vis[0]], r, out); return out; }
-    keepMins(n, n.dir === "h" ? r.width : r.height);
-    const sizes = scale(vis.map(i => n.sizes[i]));
-    let at = n.dir === "h" ? r.x : r.y;
-    vis.forEach((i, j) => {
-        const len = sizes[j] * (n.dir === "h" ? r.width : r.height);
-        rects(n.kids[i], n.dir === "h" ? { x: at, y: r.y, width: len, height: r.height } : { x: r.x, y: at, width: r.width, height: len }, out);
-        at += len;
-    });
-    return out;
-}
 let lastReport = "";
 // What the minimap shows to scale: from the free paper's left edge (the left bar is open while
 // it is seen) to the screen's right edge, so the right side (the terminal) shows as what it
@@ -872,22 +1075,23 @@ function partOf(r) {
 }
 // The shown windows of a model laid out on the free paper, as minimap fields.
 function fieldsOf(n) {
-    const a = area(), out = [];
-    for (const [k, r] of rects(clone(n), { x: 0, y: 0, width: a.width, height: a.height }))
+    const out = [];
+    for (const [k, r] of layoutOf(n))
         if (k.kind === "win" && !k.hidden) out.push(Object.assign({ id: idOf(k.w) }, partOf(r)));
     return out;
 }
 function report(force) {
     const d = desktop(), a = area(), ref = mapArea();
-    if (!d || !ref) return;
-    const m = rects(clone(model), { x: 0, y: 0, width: a.width, height: a.height });
+    if (!d || !ref || d !== workspace.currentDesktop) return;      // the bar shows this desktop
+    const on = enabled && !paused;
+    const m = layoutOf(model);
     const part = partOf;
     const sides = [];
     if (ref.x + ref.width - (a.x + a.width) >= 1)
         sides.push(Object.assign({ kind: "right" }, part({ x: a.width, y: 0, width: ref.x + ref.width - (a.x + a.width), height: a.height })));
     const fields = [];
     // free-floating windows on the rooms desktop, back to front: over the fields, as layers
-    const floating = workspace.stackingOrder.filter(w => w.normalWindow && !w.minimized && !w.deleted && !find(w)
+    const floating = workspace.stackingOrder.filter(w => w.normalWindow && !w.transient && !w.minimized && !w.deleted && !find(w)
                                                         && !w.skipTaskbar && onRoomsDesktop(w))
         .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3, front: inFront(w) },
                                 part({ x: w.frameGeometry.x - a.x, y: w.frameGeometry.y - a.y,
@@ -909,25 +1113,24 @@ function report(force) {
     for (const o of floating) { const w = byId(o.id); o.covers = w ? coversOf(w) : []; }
     const z = zoomNode();
     let zoomRect = null;
-    // clone() makes new nodes: walk both trees side by side
     // dividers: between two shown kids of a room, {path, index (of the kid before it), dir,
     // at (where it is, as a part of the paper along dir), x, y, width, height (the line)}
     const dividers = [];
-    (function walk(orig, copy, path) {
-        if (orig === z) zoomRect = part(m.get(copy));
-        if (orig.kind === "win" && !orig.hidden && m.has(copy)) fields.push(Object.assign({ id: idOf(orig.w) }, part(m.get(copy)), { covers: coversOf(orig.w) }));
-        if (orig.kind !== "split") return;
-        const vis = orig.kids.map((k, i) => i).filter(i => m.has(copy.kids[i]));
+    (function walk(n, path) {
+        if (n === z) zoomRect = part(m.get(n));
+        if (n.kind === "win" && !n.hidden && m.has(n)) fields.push(Object.assign({ id: idOf(n.w) }, part(m.get(n)), { covers: coversOf(n.w) }));
+        if (n.kind !== "split") return;
+        const vis = n.kids.map((k, i) => i).filter(i => m.has(n.kids[i]));
         for (let j = 0; j + 1 < vis.length; ++j) {
-            const r = m.get(copy.kids[vis[j]]), h = orig.dir === "h";
+            const r = m.get(n.kids[vis[j]]), h = n.dir === "h";
             const line = h ? { x: r.x + r.width, y: r.y, width: 0, height: r.height } : { x: r.x, y: r.y + r.height, width: r.width, height: 0 };
-            dividers.push(Object.assign({ path: path, index: vis[j], dir: orig.dir }, part(line)));
+            dividers.push(Object.assign({ path: path, index: vis[j], dir: n.dir }, part(line)));
         }
-        orig.kids.forEach((k, i) => { if (m.has(copy.kids[i])) walk(k, copy.kids[i], path.concat([i])); });
-    })(model, m.keys().next().value, []);
-    const json = JSON.stringify({ desktop: String(d.id), enabled: enabled, area: { width: ref.width, height: ref.height },
-                                  zoom: zoomRect, fields: enabled ? fields : [], dividers: enabled ? dividers : [], sides: sides,
-                                  floating: enabled ? floating : [], preview: enabled ? preview : null,
+        n.kids.forEach((k, i) => { if (m.has(k)) walk(k, path.concat([i])); });
+    })(model, []);
+    const json = JSON.stringify({ desktop: String(d.id), enabled: on, area: { width: ref.width, height: ref.height },
+                                  zoom: zoomRect, fields: on ? fields : [], dividers: on ? dividers : [], sides: sides,
+                                  floating: on ? floating : [], preview: on ? preview : null,
                                   only: zoom && zoom.only ? zoom.filter(w => !w.deleted).map(idOf) : [] });
     if (json === lastReport && !force) return;
     lastReport = json;
@@ -946,9 +1149,8 @@ function divide(path, index, at) {
     if (j < 0 || j + 1 >= vis.length) return false;
     const i1 = vis[j], i2 = vis[j + 1];
     readBack(model);
-    // where n is: laid out as report() does
-    const a = area(), m = rects(model, { x: 0, y: 0, width: a.width, height: a.height });
-    const r = m.get(n), h = n.dir === "h";
+    settle();
+    const r = layoutOf(model).get(n), h = n.dir === "h";
     if (!r) return false;
     const len = h ? r.width : r.height, start = h ? r.x : r.y;
     const vsum = vis.reduce((s, i) => s + n.sizes[i], 0);
@@ -979,7 +1181,7 @@ function roomOf(ws) {
     return shownIn(n).length === ws.length ? n : null;
 }
 function groupRoom(ws) {
-    const a = area(), m = rects(model, { x: 0, y: 0, width: a.width, height: a.height });
+    const m = layoutOf(model);
     const c = ws.map(w => { const r = m.get(find(w).node); return { w: w, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     const spread = k => Math.max(...c.map(o => o[k])) - Math.min(...c.map(o => o[k]));
     const dir = spread("x") >= spread("y") ? "h" : "v";
@@ -1000,7 +1202,6 @@ function tryModel(fn) {
 
 // What a drop in the minimap does, on the model only (no build): swap, dock, group, undock.
 // False: it cannot be done (does not fit, no such target); the model is as before then.
-const SIDES = ["left", "right", "top", "bottom"];
 function plan(q) {
     const w = q.win ? byId(q.win) : null, t = q.target ? byId(q.target) : null, a = area();
     const before = JSON.stringify(serialise(model));
@@ -1051,17 +1252,53 @@ function plan(q) {
 // reported with the rest ("preview", declared at the top).
 function previewOf(q) {
     if (!q) { preview = null; return; }
+    readBack(model);
     const saved = model;
     model = clone(model);
+    const was = windowsIn(model);
     const ok = plan(q);
-    preview = { key: q.key || JSON.stringify(q), ok: ok, fields: ok ? fieldsOf(model) : [] };
+    // what floats afterwards: where it will be
+    const a = area(), loose = !ok ? [] : was.filter(w => !find(w)).map(w => {
+        const g = floatGeo.get(w) || w.frameGeometry;
+        return Object.assign({ id: idOf(w) }, partOf({ x: g.x - a.x, y: g.y - a.y, width: g.width, height: g.height }));
+    });
+    preview = { key: q.key || JSON.stringify(q), ok: ok, fields: ok ? fieldsOf(model) : [], loose: loose };
     model = saved;
 }
+
+// A window was asked to close from the bar. If the program asks something first ("Save?"), that
+// comes to the front: its dialog, or the window itself if it is still there after a moment.
+const closed = new Map();     // window -> when it was asked
+function toFront(w) {
+    if (w.deleted) return;
+    if (w.minimized) w.minimized = false;
+    workspace.raiseWindow(w);
+    workspace.activeWindow = w;
+}
+function dialogOf(w) { return workspace.stackingOrder.slice().reverse().find(o => !o.deleted && o.transient && o.transientFor === w) || null; }
+function closing(w) {
+    if (!w) return;
+    closed.set(w, Date.now());
+    const t = new QTimer();
+    t.singleShot = true;
+    t.interval = 1200;
+    t.timeout.connect(() => { if (closed.has(w) && !w.deleted) toFront(dialogOf(w) || w); });
+    t.start();
+}
+workspace.windowAdded.connect(d => {
+    const w = d.transient ? d.transientFor : null;
+    if (!w || Date.now() - (closed.get(w) || 0) > 10000) return;
+    closed.delete(w);
+    if (w.minimized) toFront(w);
+    toFront(d);
+});
+workspace.windowRemoved.connect(w => closed.delete(w));
 
 function request(json) {
     let q = null;
     try { q = json ? JSON.parse(json) : null; } catch (e) { log("request: " + e); }
-    if (!q || !enabled) { report(true); return; }
+    if (q && q.op === "closing") { closing(byId(q.win)); return; }
+    if (!q || !enabled || paused) { report(true); return; }
     log("request " + json);
     if (q.op === "preview") { previewOf(q.of || null); report(true); return; }
     preview = null;
@@ -1076,7 +1313,7 @@ function request(json) {
         const was = new Map(ws.concat([t]).filter(o => o).map(o => [o, !!find(o)]));
         const gs = new Map(ws.filter(o => o).map(o => [o, floatGeo.get(o)]));
         if (plan(q)) {
-            if (q.op === "group") zoom = null;
+            unzoom();                                     // the minimap showed everything
             // what floats now goes back to where it was before it docked; what docked now
             // keeps where it was, for later
             const back = [];
@@ -1097,7 +1334,7 @@ function request(json) {
     report(true);
 }
 registerShortcut("RasterRoomsRequest", "Raster Rooms (internal): request from the bar", "", () => {
-    callDBus(...LEFT, "takeRoomsRequest", request);
+    callDBus(...LEFT, "takeRoomsRequest", here(request));
 });
 
 // The free paper changes (a side or the left bar opens, a panel): KWin moves its tiles, but the
@@ -1105,16 +1342,16 @@ registerShortcut("RasterRoomsRequest", "Raster Rooms (internal): request from th
 const refit = new QTimer();
 refit.singleShot = true;
 refit.interval = 80;
-refit.timeout.connect(() => {
+refit.timeout.connect(here(() => {
     if (drag || sizing || building) { refit.start(); return; }
     readBack(model);
     build();
-});
-let watchedRoot = null;
+}));
+const watchedRoots = new Set();
 function watchRoot() {
     const r = root();
-    if (!r || r === watchedRoot) return;
-    watchedRoot = r;
+    if (!r || watchedRoots.has(r)) return;
+    watchedRoots.add(r);
     r.absoluteGeometryChanged.connect(() => refit.start());
 }
 
@@ -1126,10 +1363,10 @@ let lastArea = "";
 let areaTries = 0;
 const areaTimer = new QTimer();
 areaTimer.interval = 60;
-areaTimer.timeout.connect(() => {
+areaTimer.timeout.connect(here(() => {
     areaCheck();
     if (--areaTries <= 0) areaTimer.stop();
-});
+}));
 function areaCheck() {
     const a = area();
     const key = [a.x, a.y, a.width, a.height].join(",");
@@ -1139,7 +1376,7 @@ function areaCheck() {
     refit.start();
 }
 function areaSoon() {
-    areaCheck();
+    here(areaCheck)();
     areaTries = 10;                                      // 0.6 s
     areaTimer.start();
 }
@@ -1154,10 +1391,18 @@ workspace.windowRemoved.connect(areaSoon);
 for (const w of workspace.windowList()) watchEdge(w);
 
 // KWin does not move the windows of a desktop that is not shown into their tiles: build again
-// when the rooms desktop comes.
+// when their desktop comes.
 workspace.currentDesktopChanged.connect(() => {
-    if (roomsShown()) refit.start();
+    use(workspace.currentDesktop);
+    veil(null);
+    refit.start();
     report(true);
+});
+// A new desktop: rooms there too. One that is gone: forgotten (KWin moves its windows away).
+workspace.desktopsChanged.connect(() => {
+    for (const d of [...states.keys()]) if (workspace.desktops.indexOf(d) < 0) states.delete(d);
+    use(workspace.currentDesktop);
+    loadAll();
 });
 
 // ---- windows -------------------------------------------------------------------------------
@@ -1166,40 +1411,60 @@ const hooked = new Set();
 function hook(w) {
     if (hooked.has(w) || !w.normalWindow) return;
     hooked.add(w);
-    w.interactiveMoveResizeStarted.connect(() => dragStarted(w));
-    w.interactiveMoveResizeFinished.connect(() => dragFinished(w));
+    w.interactiveMoveResizeStarted.connect(here(() => dragStarted(w)));
+    w.interactiveMoveResizeFinished.connect(here(() => dragFinished(w)));
     w.minimizedChanged.connect(() => {
-        const f = find(w);
-        if (!f || f.node.hidden === w.minimized) { reportSoon(); return; }
-        readBack(model);
-        f.node.hidden = w.minimized;                      // its place goes to the neighbours and back
-        fill();                                           // back next to a single one: no gap
-        glide(build);
+        const inDrag = drag && drag.w === w && drag.undo;
+        if (w.minimized && (inDrag || (dropped && dropped.w === w && Date.now() - dropped.t < 500))) { here(minimisedInDrag)(w); return; }
+        const d = deskHolding(w) || (places.has(w) ? deskOf(w) : null);
+        if (!d) { reportSoon(); return; }
+        onDesk(d, () => {
+            const f = find(w);
+            if (!enabled) return;
+            if (!f) { if (!w.minimized && !paused && dockable(w)) comeBack(w); return; }
+            if (f.node.hidden === w.minimized) return;
+            readBack(model);
+            if (w.minimized) { rememberPlace(w); f.node.hidden = true; }     // its place goes to the neighbours
+            else {
+                places.delete(w);
+                age.delete(w);
+                f.node.hidden = false;                    // and back
+                if (!fits(model, area().width, area().height)) { removeWindow(w); arrive(w); return; }
+                unzoom();
+            }
+            fill();                                       // back next to a single one: no gap
+            glide(build);
+        });
     });
-    w.maximizedChanged.connect(() => maximized(w));
-    w.frameGeometryChanged.connect(() => { if (!find(w) && onRoomsDesktop(w)) reportSoon(); });
+    w.maximizedChanged.connect(here(() => maximized(w)));
+    if (w.stackingOrderChanged) w.stackingOrderChanged.connect(reportSoon);   // in front / behind
+    w.frameGeometryChanged.connect(here(() => { if (!find(w) && onRoomsDesktop(w)) reportSoon(); }));
+    // sent to another desktop: its neighbours take its place, there it comes as a new one
     w.desktopsChanged.connect(() => {
-        if (find(w) && !onRoomsDesktop(w)) { readBack(model); removeWindow(w); floatGeo.delete(w); build(); }
+        const d = deskHolding(w);
+        if (!d || d === deskOf(w)) return;
+        onDesk(d, () => { readBack(model); removeWindow(w); age.delete(w); glide(build); });
+        if (deskOf(w)) comes(w);
     });
 }
 // A docked window maximised (title bar double click, Meta+Up): the window alone, the rooms stay;
 // maximised again, the zoom from before. Free-floating windows: the minimap shows them over the
 // fields (report: "floating", maximised ones marked); a click on a maximised one restores it.
-let unmaximizing = false;
 function maximized(w) {
     if (unmaximizing) return;
     if (!find(w) || !roomsShown() || w.maximizeMode === 0) { report(true); return; }
     const t = new QTimer();                              // not inside KWin's own maximising
     t.singleShot = true;
     t.interval = 0;
-    t.timeout.connect(() => {
+    t.timeout.connect(here(() => {
+        if (w.deleted || !find(w)) return;
         unmaximizing = true;
         w.setMaximize(false, false);
         unmaximizing = false;
         if (sameZoom(zoom, [w])) { if (back.length) zoomBack(); else zoomOut(); }
         else zoomTo([w]);
         glide(build);
-    });
+    }));
     t.start();
 }
 
@@ -1207,39 +1472,96 @@ function maximized(w) {
 const reportTimer = new QTimer();
 reportTimer.singleShot = true;
 reportTimer.interval = 60;
-reportTimer.timeout.connect(() => report());
+reportTimer.timeout.connect(here(() => report()));
 function reportSoon() { reportTimer.start(); }
-if (workspace.stackingOrderChanged) workspace.stackingOrderChanged.connect(reportSoon);
 
-workspace.windowAdded.connect(w => { hook(w); reportSoon(); });
+workspace.windowAdded.connect(w => { hook(w); comes(w); reportSoon(); });
 workspace.windowActivated.connect(() => reportSoon());   // in front / behind changes
 workspace.windowRemoved.connect(w => {
     reportSoon();
     hooked.delete(w);
     if (drag && drag.w === w) { drag = null; veil(null); edgesOff(false); }
+    if (dropped && dropped.w === w) dropped = null;
+    if (waiting.indexOf(w) >= 0) waiting.splice(waiting.indexOf(w), 1);
     floatGeo.delete(w);
-    if (find(w)) { readBack(model); removeWindow(w); build(); }
+    places.delete(w);
+    age.delete(w);
+    for (const d of workspace.desktops) onDesk(d, () => {
+        if (find(w)) { readBack(model); removeWindow(w); glide(build); }
+    });
 });
-workspace.cursorPosChanged.connect(() => dragMoved(workspace.cursorPos));
+workspace.cursorPosChanged.connect(here(() => dragMoved(workspace.cursorPos)));
 
 registerShortcut("RasterRoomsFloat", "Raster Rooms: Float All / Dock Again", "Meta+Alt+F", () => {
-    readBack(model);
-    unzoom();
+    if (paused) return;
     enabled = !enabled;
     log(enabled ? "dock again" : "float all");
-    build();
+    for (const d of workspace.desktops) onDesk(d, () => {
+        if (!enabled) readBack(model);                   // the sizes as they are now
+        unzoom();
+        build();
+    });
 });
+
+// Tablet mode (laptop folded): the script "raster" maximises every window and has the say. The
+// rooms let go of them first (raster-left calls this before RasterTabletOn): the windows get
+// their own size back, which "raster" remembers; the rooms stay in mind. Unfolded (after
+// RasterTabletOff), they are built again, and windows that opened meanwhile come as new ones.
+function setPaused(on) {
+    if (on === paused) return;
+    log("tablet " + on);
+    if (drag) { drag = null; edgesOff(false); }
+    veil(null);
+    if (on) {
+        for (const d of workspace.desktops) onDesk(d, () => {
+            const r = root();
+            readBack(model);
+            if (!r) return;
+            building = true;
+            clearTiles(r);
+            building = false;
+        });
+        paused = true;
+        here(report)(true);
+        return;
+    }
+    paused = false;
+    for (const d of workspace.desktops) onDesk(d, () => {
+        for (const w of windowsIn(model)) {               // minimised or brought back meanwhile
+            const f = find(w);
+            if (f) f.node.hidden = w.minimized;
+            if (!w.minimized && w.maximizeMode !== 0) { unmaximizing = true; w.setMaximize(false, false); unmaximizing = false; }
+        }
+        fill();
+        build();
+    });
+    if (waiting.length) arriveTimer.start();
+}
+registerShortcut("RasterRoomsTabletOn", "Raster Rooms (internal): tablet mode on", "", () => setPaused(true));
+registerShortcut("RasterRoomsTabletOff", "Raster Rooms (internal): tablet mode off", "", () => setPaused(false));
 
 // ---- start ---------------------------------------------------------------------------------
 
 for (const w of workspace.windowList()) hook(w);
-(function load() {
-    const r = root();
-    if (!r) { console.warn("rasterrooms: no screen " + SCREEN + " or desktop " + DESKTOP_NO); return; }
-    watchRoot();
-    model = tidy(readTiles(r));
-    fill();                                              // nothing docked: no layout from before
-    for (const w of windowsIn(model)) floatGeo.set(w, rect(w.frameGeometry));
-    build();
-    log("loaded: " + describe(model));
-})();
+// A desktop's rooms from KWin's tiles, once each.
+const loaded = new Set();
+function loadAll() {
+    for (const d of workspace.desktops) if (!loaded.has(d)) onDesk(d, () => {
+        const r = root();
+        if (!r) { console.warn("rasterrooms: no screen " + SCREEN); return; }
+        loaded.add(d);
+        watchRoot();
+        model = tidy(readTiles(r));
+        fill();                                          // nothing docked: no layout from before
+        const order = workspace.stackingOrder;           // the one in front counts as the newest
+        for (const w of windowsIn(model).sort((p, q) => order.indexOf(p) - order.indexOf(q))) {
+            floatGeo.set(w, rect(w.frameGeometry));
+            age.set(w, ++ages);
+        }
+        build();
+        log("loaded " + d.name + ": " + describe(model));
+    });
+}
+use(workspace.currentDesktop);
+loadAll();
+callDBus(...LEFT, "isTablet", on => { if (on) setPaused(true); });
