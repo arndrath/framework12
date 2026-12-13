@@ -1,19 +1,77 @@
-# downloads-sort: copied to ~/.config/downloads-sort/config by install.fish (never overwritten).
-# Changes count from the next download on. After a change of "base": run install.fish again.
+# downloads-sort: copied to ~/.config/downloads-sort/config by install.fish (an edited one is never
+# overwritten). Changes count from the next download on. After a change of "base": run install.fish again.
 
 [settings]
-# The watched folder; the folders below are created in it when needed.
+# The watched folder.
 base = ~/Downloads
 # Files in the installer folder older than this many days go to the trash.
 keep_days = 14
 installers = Installer
 # So long a suggestion stays on the screen. Not answered = left alone.
 ask_seconds = 30
+# Never a target, also not over "Anderer Ordner…". One path per line.
+never =
+    ~/Nextcloud/Backups
+    ~/Nextcloud/Notizen
+
+# Where a folder is. Not listed here = in "base". Missing folders are created by the click.
+[places]
+3D = ~/Nextcloud/3D
+Dokumente = ~/Nextcloud/Documents
+Rechnungen = ~/Nextcloud/Documents/Rechnungen
+Verträge = ~/Nextcloud/Documents/Verträge
+Kontoauszüge = ~/Nextcloud/Documents/Kontoauszüge
+Tickets = ~/Nextcloud/Documents/Tickets
+Steuer = ~/Nextcloud/Documents/Steuer
+Gesundheit = ~/Nextcloud/Documents/Gesundheit
+Versicherung = ~/Nextcloud/Documents/Versicherung
+Arbeit = ~/Nextcloud/Documents/Arbeit
+Präsentationen = ~/Nextcloud/Präsentationen
+Masterarbeit = ~/Nextcloud/Masterarbeit
 
 # folder = extensions (capitals do not matter; an extension listed twice goes to the first folder)
 [folders]
 Installer = .rpm .AppImage .flatpakref .flatpakrepo .iso .run .deb .sh
 3D = .stl .3mf .step .stp .obj .gcode .blend
+Präsentationen = .pptx .ppt .odp
 Bilder = .png .jpg .jpeg .webp .gif .svg .heic .avif .kra
-Dokumente = .pdf .odt .ods .odp .docx .xlsx .pptx .txt .md .csv
+Dokumente = .pdf .odt .ods .docx .xlsx .txt .md .csv
 Archive = .zip .tar .gz .xz .zst .7z .rar
+
+# folder = beginnings of words in the file name. Only for files whose extension says little
+# ("unclear" below, or an extension that is not listed).
+[names]
+Rechnungen = rechnung invoice quittung beleg receipt
+Verträge = vertrag mietvertrag arbeitsvertrag contract kündigung
+Kontoauszüge = kontoauszug kontoauszüge bankstatement
+Tickets = ticket boardingpass boarding-pass fahrkarte
+
+# The local model (tools/local-ai), address from ~/.config/local-ai/config. Without it, or when it
+# takes too long, the suggestion comes from the rules above.
+[ai]
+enabled = yes
+seconds = 15
+# These folders say little; the model is asked for something better.
+unclear = Dokumente Bilder
+# The only place where the model may suggest a new folder. Folders in it are offered to it as well.
+new_in = ~/Nextcloud/Documents
+
+# The folders the model can choose from, with a hint. If it finds nothing better than a folder from
+# "unclear", it suggests a new one in "new_in", named after the topic.
+[hints]
+Rechnungen = Rechnungen, Quittungen, Abschläge: etwas wurde gekauft oder muss bezahlt werden
+Verträge = Verträge, Kündigungen, Vertragsbestätigungen
+Kontoauszüge = Kontoauszüge einer Bank
+Tickets = Fahrkarten, Bordkarten, Eintrittskarten
+Steuer = alles vom Finanzamt, Steuerbescheide, Lohnsteuer
+Gesundheit = Arzt, Befunde, Medikamente, Krankenkasse
+Versicherung = Versicherungsscheine, Beiträge und Schäden, außer Krankenkasse
+Arbeit = Gehalt, Entgeltabrechnung, Arbeitszeugnis, Bewerbung
+Präsentationen = Vortragsfolien
+Masterarbeit = wissenschaftliche Artikel und Fachtexte
+Bilder = Fotos, Screenshots, Grafiken
+Dokumente = nur wenn kein Thema erkennbar ist
+
+# Suggested by the model only if one of these words is on the first page as well.
+[only_with]
+Masterarbeit = abstract doi references literaturverzeichnis arxiv keywords
