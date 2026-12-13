@@ -47,7 +47,7 @@ Item {
     readonly property var rooms: rasterLeft.rooms
     readonly property var fields: rooms.fields || []
     readonly property var dividers: rooms.dividers || []
-    // on the rooms desktop as soon as there is a window on it, docked or floating
+    // as soon as there is a window on the desktop, docked or floating
     readonly property bool shown: rooms.enabled === true && rooms.desktop === bar.desktop
                                   && (fields.length > 0 || (rooms.floating || []).length > 0)
     readonly property real ratio: rooms.area && rooms.area.width > 0 ? rooms.area.height / rooms.area.width : 0.75

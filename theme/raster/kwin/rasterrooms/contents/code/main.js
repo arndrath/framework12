@@ -1090,7 +1090,7 @@ function report(force) {
     if (ref.x + ref.width - (a.x + a.width) >= 1)
         sides.push(Object.assign({ kind: "right" }, part({ x: a.width, y: 0, width: ref.x + ref.width - (a.x + a.width), height: a.height })));
     const fields = [];
-    // free-floating windows on the rooms desktop, back to front: over the fields, as layers
+    // free-floating windows on this desktop, back to front: over the fields, as layers
     const floating = workspace.stackingOrder.filter(w => w.normalWindow && !w.transient && !w.minimized && !w.deleted && !find(w)
                                                         && !w.skipTaskbar && onRoomsDesktop(w))
         .map(w => Object.assign({ id: idOf(w), maximized: w.maximizeMode === 3, front: inFront(w) },
@@ -1269,11 +1269,11 @@ function previewOf(q) {
 // A window was asked to close from the bar. If the program asks something first ("Save?"), that
 // comes to the front: its dialog, or the window itself if it is still there after a moment.
 const closed = new Map();     // window -> when it was asked
-function toFront(w) {
+function toFront(w) {              // with its dialog, if it has one; a minimised one comes back
     if (w.deleted) return;
+    const d = dialogOf(w);
     if (w.minimized) w.minimized = false;
-    workspace.raiseWindow(w);
-    workspace.activeWindow = w;
+    for (const o of d ? [w, d] : [w]) { workspace.raiseWindow(o); workspace.activeWindow = o; }
 }
 function dialogOf(w) { return workspace.stackingOrder.slice().reverse().find(o => !o.deleted && o.transient && o.transientFor === w) || null; }
 function closing(w) {
@@ -1282,15 +1282,13 @@ function closing(w) {
     const t = new QTimer();
     t.singleShot = true;
     t.interval = 1200;
-    t.timeout.connect(() => { if (closed.has(w) && !w.deleted) toFront(dialogOf(w) || w); });
+    t.timeout.connect(() => { if (closed.has(w) && !w.deleted) toFront(w); });
     t.start();
 }
 workspace.windowAdded.connect(d => {
     const w = d.transient ? d.transientFor : null;
     if (!w || Date.now() - (closed.get(w) || 0) > 10000) return;
-    closed.delete(w);
-    if (w.minimized) toFront(w);
-    toFront(d);
+    toFront(w);
 });
 workspace.windowRemoved.connect(w => closed.delete(w));
 
@@ -1499,7 +1497,8 @@ registerShortcut("RasterRoomsFloat", "Raster Rooms: Float All / Dock Again", "Me
     for (const d of workspace.desktops) onDesk(d, () => {
         if (!enabled) readBack(model);                   // the sizes as they are now
         unzoom();
-        build();
+        // the others when they are shown: windows out of sight do not take a new size
+        if (d === workspace.currentDesktop) build();
     });
 });
 
