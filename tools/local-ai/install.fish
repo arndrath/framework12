@@ -181,6 +181,11 @@ if string match -qr '^ctx-size = 8192$' < $config_dir/models.ini
     sed -i 's/^ctx-size = 8192$/ctx-size = 16384/' $config_dir/models.ini
     echo "changed: ctx-size = 16384 in $config_dir/models.ini"
 end
+# "off" alone does not always keep Gemma from thinking
+if string match -qr '^reasoning = off$' < $config_dir/models.ini; and not string match -qr '^\s*reasoning-budget\s*=' < $config_dir/models.ini
+    sed -i 's/^reasoning = off$/&\nreasoning-budget = 0/' $config_dir/models.ini
+    echo "changed: reasoning-budget = 0 in $config_dir/models.ini"
+end
 
 set port (local_port)
 # our own running service may hold the port, nobody else
