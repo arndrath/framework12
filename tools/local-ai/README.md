@@ -34,7 +34,7 @@ fish tools/local-ai/install.fish --update  # current llama.cpp release; goes bac
 | --- | --- |
 | `~/.local/share/local-ai/bin/`, `version` | llama.cpp, official Vulkan build, and its number |
 | `~/.local/share/local-ai/models/` | the models (GGUF) |
-| `~/.config/local-ai/config`, `models.ini`, `tools.conf` | created once, never overwritten (only the old `ctx-size = 8192` becomes 16384) |
+| `~/.config/local-ai/config`, `models.ini`, `tools.conf` | created once, never overwritten (only the old `ctx-size = 8192` becomes 16384, and `reasoning-budget = 0` is added to `reasoning = off`) |
 | `~/.config/systemd/user/local-ai.service` | the service |
 | `~/.local/bin/ki`, `local-ai-mcp` | command and tools; the fish function of the first version is removed |
 
@@ -98,7 +98,7 @@ Measured on 12 December 2026: Intel Core 5 320 (Wildcat Lake), 32 GB, Mesa 26.2.
 
 - Gemma stays: better German, every folder right. Qwen loads faster from the SSD.
 - Vulkan is the standard: faster, and the output was clean with both models. For the CPU: `device = none` in `models.ini`.
-- Thinking is off. With it the folder question took Qwen 37.5 s instead of 0.4 s, with the same answer; for Gemma the switch made no difference.
+- Thinking is off. With it the folder question took Qwen 37.5 s instead of 0.4 s, with the same answer; for Gemma the switch made no difference. `reasoning = off` alone is not enough: Gemma sometimes started to think anyway, and a script that asks for JSON then got an empty answer (1 of 5 in a test). `reasoning-budget = 0` ends that.
 - The very first start of a model with Vulkan took 16–27 s, probably because the graphics driver compiles its shaders. This can happen again after a driver update.
 
 ## Memory
