@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Read-only tools for a local AI, as an MCP server on stdin/stdout.
+
+Started by its client (here: ki), no network. Tools: system_info, list_dir,
+read_file, search_files. They only read, and only in the folders of
+~/.config/local-ai/tools.conf. Every call goes to the journal
+(journalctl -t local-ai-mcp). Python standard library only.
+"""
+
+import datetime
+import fnmatch
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import syslog
+
+TOOLS_CONFIG = "~/.config/local-ai/tools.conf"
+
+# Closed even if tools.conf opens them or a folder above them
+BLOCKED = """
+    ~/.ssh ~/.gnupg ~/.password-store ~/.aws ~/.kube ~/.docker ~/.claude ~/.var
+    ~/.thunderbird ~/.mozilla ~/.config/mozilla ~/.config/google-chrome ~/.config/chromium
+    ~/.config/protonmail ~/.config/Proton ~/.config/gh
+    ~/.local/share/kwalletd ~/.local/share/keyrings ~/.local/share/klipper
+""".split()
+SECRET_NAMES = """
+    .env .env.* *.env .envrc .netrc .pgpass .npmrc .pypirc .git-credentials
+    *.pem *.key *.p12 *.pfx *.jks *.kdbx *.kwl *.gpg *.ovpn
+    id_rsa* id_dsa* id_ecdsa* id_ed25519* credentials credentials.* secrets secrets.*
+""".split()
+
+LIST_MAX = 100          # files in a listing
+SEARCH_MAX = 40         # hits of a search
+PDF_PAGES = 5
+
+
+class Denied(Exception):
+    """The path is not open for the tools."""
+
+
+class Failed(Exception):
+    """The tool cannot do it; the text goes to the model."""
+
+
+# --- settings -----------------------------------------------------------------------------------
+
+def read_config(path):
+    """Lines "key = value"; a key can come more than once."""
+    values = {}
+    with open(os.path.expanduser(path), encoding="utf-8") as file:
+        for line in file:
+            key, equals, value = line.partition("=")
+            if equals and not line.lstrip().startswith("#"):
+                values.setdefault(key.strip(), []).append(value.strip())
+    return values
+
+
+def number(values, key, default):
+    try:
+        return max(1, int(values[key][0]))
+    except (KeyError, ValueError):
+        return default
+
+
+def printable(text):
+    """Without control characters: a file name or an answer must not steer the terminal."""
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", "", text)
+
+
+def short(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+# --- what is open -------------------------------------------------------------------------------
+
+def inside(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+class Access:
+    def __init__(self, folders):
+        self.named = folders
+        self.folders = [os.path.realpath(os.path.expanduser(f)) for f in folders]
+        self.blocked = [os.path.realpath(os.path.expanduser(f)) for f in BLOCKED]
+
+    def check(self, path):
+        """The real path, with symlinks and ".." resolved, or Denied. Says nothing about
+        whether a closed path exists."""
+        if not path or "\0" in path:
+            raise Failed("kein Pfad angegeben")
+        real = os.path.realpath(os.path.join(os.path.expanduser("~"), os.path.expanduser(path)))
+        if any(inside(real, folder) for folder in self.blocked):
+            raise Denied("gesperrt")
+        for folder in self.folders:
+            if inside(real, folder):
+                below = real[len(folder):].strip("/")
+                parts = below.split("/") if below else []
+                if any(part.startswith(".") for part in parts):
+                    raise Denied("gesperrt (versteckt)")
+                names = parts or [os.path.basename(real)]
+                if any(fnmatch.fnmatchcase(name.lower(), secret) for name in names for secret in SECRET_NAMES):
+                    raise Denied("gesperrt (Schlüssel oder Zugangsdaten)")
+                return real
+        raise Denied("nicht freigegeben")
+
+    def is_open(self, path):
+        try:
+            self.check(path)
+        except (Denied, Failed):
+            return False
+        return True
+
+    def open_file(self, path):
+        """The opened file. What was opened is checked again, in case the path changed in between."""
+        real = self.check(path)
+        try:
+            handle = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            raise Failed("gibt es nicht") from None
+        except OSError as error:
+            raise Failed(f"lässt sich nicht öffnen: {error.strerror}") from None
+        try:
+            self.check(os.readlink(f"/proc/self/fd/{handle}"))
+            kind = os.fstat(handle).st_mode
+            if stat.S_ISDIR(kind):
+                raise Failed("ist ein Ordner, nimm list_dir")
+            if not stat.S_ISREG(kind):
+                raise Failed("ist keine normale Datei")
+            return real, os.fdopen(handle, "rb")
+        except BaseException:
+            os.close(handle)
+            raise
+
+
+# --- the tools ----------------------------------------------------------------------------------
+
+def run(command, **options):
+    # stdin of the server belongs to the client
+    try:
+        return subprocess.run(command, capture_output=True, timeout=20, **{"stdin": subprocess.DEVNULL, **options})
+    except FileNotFoundError:
+        raise Failed(f"{command[0]} ist nicht installiert") from None
+    except subprocess.TimeoutExpired:
+        raise Failed(f"{command[0]} braucht zu lange") from None
+
+
+def size_text(size):
+    for unit in ("B", "KB", "MB"):
+        if size < 1000:
+            return f"{size:.0f} {unit}" if unit == "B" or size >= 10 else f"{size:.1f} {unit}"
+        size /= 1000
+    return f"{size:.1f} GB"
+
+
+def first_line(path):
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.readline().strip()
+    except OSError:
+        return ""
+
+
+def now_text():
+    now = datetime.datetime.now()
+    day = "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag".split()[now.weekday()]
+    return f"{day}, {now:%d.%m.%Y}", f"{now:%H:%M}"
+
+
+def system_info(tools):
+    lines = [f"Hostname: {os.uname().nodename}"]
+    try:
+        with open("/etc/os-release", encoding="utf-8") as file:
+            system = re.search(r'^PRETTY_NAME="?(.*?)"?$', file.read(), re.M)
+        lines.append(f"System: {system[1]}")
+    except (OSError, TypeError):
+        pass
+    lines.append(f"Kernel: {os.uname().release}")
+    try:
+        plasma = run(["plasmashell", "--version"], text=True).stdout.split()
+        lines.append(f"Plasma: {plasma[-1]}")
+    except (Failed, IndexError):
+        pass
+    supplies = "/sys/class/power_supply"
+    for name in sorted(os.listdir(supplies)) if os.path.isdir(supplies) else []:
+        folder = f"{supplies}/{name}"
+        # pens and mice are batteries too, with the scope "Device"
+        if first_line(f"{folder}/type") == "Battery" and first_line(f"{folder}/scope") != "Device":
+            state = {"Charging": "lädt", "Discharging": "entlädt, kein Netzteil", "Full": "voll",
+                     "Not charging": "am Netzteil, lädt nicht"}.get(first_line(f"{folder}/status"), "")
+            lines.append(f"Akku: {first_line(f'{folder}/capacity')} % {state}".rstrip())
+    with open("/proc/meminfo", encoding="utf-8") as file:
+        memory = {line.split(":")[0]: int(line.split()[1]) * 1024 for line in file}
+    lines.append(f"Arbeitsspeicher: {size_text(memory['MemAvailable'])} frei von {size_text(memory['MemTotal'])}")
+    disk = shutil.disk_usage(os.path.expanduser("~"))
+    lines.append(f"Festplatte: {size_text(disk.free)} frei von {size_text(disk.total)}")
+    lines.append("Zeit: {}, {} Uhr".format(*now_text()))
+    return "\n".join(lines)
+
+
+def list_dir(tools, path):
+    real = tools.access.check(path)
+    try:
+        names = os.listdir(real)
+    except FileNotFoundError:
+        raise Failed("gibt es nicht") from None
+    except NotADirectoryError:
+        raise Failed("ist kein Ordner, nimm read_file") from None
+    except OSError as error:
+        raise Failed(f"lässt sich nicht lesen: {error.strerror}") from None
+    entries = []
+    for name in names:
+        full = os.path.join(real, name)
+        # also leaves out symlinks that lead to a closed place
+        if not tools.access.is_open(full):
+            continue
+        try:
+            info = os.stat(full)
+        except OSError:
+            continue
+        size = "Ordner" if stat.S_ISDIR(info.st_mode) else size_text(info.st_size)
+        entries.append((info.st_mtime, f"{datetime.datetime.fromtimestamp(info.st_mtime):%Y-%m-%d %H:%M}  {size}  {name}"))
+    if not entries:
+        return f"{short(real)} ist leer"
+    entries.sort(reverse=True)
+    lines = [f"{short(real)}, {len(entries)} Einträge, neueste zuerst:"] + [line for _, line in entries[:LIST_MAX]]
+    if len(entries) > LIST_MAX:
+        lines.append(f"… und {len(entries) - LIST_MAX} ältere")
+    return "\n".join(lines)
+
+
+def read_file(tools, path):
+    real, file = tools.access.open_file(path)
+    limit = tools.max_chars
+    with file:
+        if file.peek(5).startswith(b"%PDF-"):
+            # pdftotext goes on where the file itself stands, not its buffer
+            os.lseek(file.fileno(), 0, os.SEEK_SET)
+            result = run(["pdftotext", "-q", "-l", str(PDF_PAGES), "-enc", "UTF-8", "-", "-"], stdin=file)
+            text = result.stdout.decode(errors="replace").strip()
+            if not text:
+                raise Failed("PDF ohne lesbaren Text, vielleicht ein Scan")
+            note = f" (PDF, höchstens die ersten {PDF_PAGES} Seiten)"
+        else:
+            data = file.read(limit * 4 + 4)
+            if b"\0" in data:
+                raise Failed("ist keine Textdatei")
+            text, note = data.decode(errors="replace"), ""
+    if len(text) > limit:
+        text, note = text[:limit], note + f" (gekürzt auf {limit} Zeichen)"
+    return f"Inhalt von {short(real)}{note}:\n{text}"
+
+
+def search_files(tools, pattern, folder):
+    real = tools.access.check(folder)
+    if not os.path.isdir(real):
+        raise Failed("ist kein Ordner")
+    words = pattern.split()
+    if not words:
+        raise Failed("kein Suchwort angegeben")
+    found = search(tools, [" ".join(words)], real)
+    if found:
+        return found
+    if len(words) > 1:
+        found = search(tools, words, real)
+        if found:
+            return f"„{pattern}“ kommt so nicht vor, aber einzelne Wörter daraus:\n{found}"
+    return f"nichts gefunden zu „{pattern}“ in {short(real)} (PDFs werden nur nach Namen durchsucht)"
+
+
+def search(tools, texts, folder):
+    """File names and lines with one of the texts; plain text, but "Wärme" also finds "waerme"."""
+    umlauts = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue"})
+    texts = dict.fromkeys(spelled for text in texts for spelled in (text, text.translate(umlauts)))
+    expression = "|".join(re.sub(r"([^\w\s])", r"\\\1", text) for text in texts)
+    # Both programs leave out hidden files and do not follow symlinks
+    names = run(["fd", "--ignore-case", "--absolute-path", "--print0", "--", expression, folder]).stdout.split(b"\0")
+    names = [os.fsdecode(name) for name in names if name]
+    lines = [short(name.rstrip("/")) for name in names if tools.access.is_open(name)]
+    lines = ["Dateinamen:"] + lines[:SEARCH_MAX] if lines else []
+    found = run(["rg", "--no-config", "--ignore-case", "--line-number", "--null", "--no-heading", "--with-filename",
+                 "--color=never", "--max-count=3", "--max-filesize=2M", "--", expression, folder])
+    hits = []
+    for line in found.stdout.splitlines():
+        name, _, rest = line.partition(b"\0")
+        name = os.fsdecode(name)
+        if rest and tools.access.is_open(name):
+            hits.append(f"{short(name)}:{rest.decode(errors='replace')[:200]}")
+    if hits:
+        lines += ["Im Text (Datei:Zeile:Text):"] + hits[:SEARCH_MAX]
+    return "\n".join(lines)
+
+
+def described(name, title, text, **parameters):
+    return {"name": name, "title": title, "description": text, "annotations": {"readOnlyHint": True, "openWorldHint": False},
+            "inputSchema": {"type": "object", "required": list(parameters), "properties": {
+                key: {"type": "string", "description": value} for key, value in parameters.items()}}}
+
+
+FUNCTIONS = {"system_info": system_info, "list_dir": list_dir, "read_file": read_file, "search_files": search_files}
+DESCRIPTIONS = [
+    described("system_info", "Computer", "Über diesen Computer: Hostname, Fedora- und Plasma-Version, Akku, freier Speicher, Datum und Uhrzeit"),
+    described("list_dir", "Ordner", "Dateien eines Ordners mit Datum und Größe, neueste zuerst", path="Ordner, z. B. ~/Downloads"),
+    described("read_file", "Datei", "Inhalt einer Textdatei oder der Text eines PDFs", path="Datei mit Ordner, z. B. ~/Downloads/brief.pdf"),
+    described("search_files", "Suche", "Sucht in einem Ordner und allem darunter nach Dateinamen und Text",
+              pattern="Suchwort, am besten der Wortstamm (kein regulärer Ausdruck)", folder="Ordner, z. B. ~/Projects"),
+]
+
+
+class Tools:
+    """The tools with the settings of the moment; tools.conf is read again for every call."""
+
+    def __init__(self, values):
+        self.access = Access(values.get("read", []))
+        self.max_chars = number(values, "max_chars", 12000)
+
+    def call(self, name, arguments):
+        """Runs one tool and logs it. Returns the text and whether it is an error; the first
+        line of an error is the reason."""
+        wanted = next(tool["inputSchema"]["required"] for tool in DESCRIPTIONS if tool["name"] == name)
+        given = [arguments.get(key) for key in wanted]
+        title = " ".join([name] + [str(value) for value in given])
+        try:
+            if not all(isinstance(value, str) for value in given):
+                raise Failed("fehlende Angabe: " + ", ".join(wanted))
+            text, error = FUNCTIONS[name](self, *given), False
+        except Denied as reason:
+            text, error = f"{reason}\n{given[-1]} ist nicht zugänglich. Versuche es nicht auf anderem Weg.", True
+        except Failed as reason:
+            text, error = f"{reason}\n{given[-1] if given else name}", True
+        syslog.syslog(" ".join(printable(title + (f"  ✗ {text.splitlines()[0]}" if error else "")).split()))
+        return text, error
+
+
+def current_tools():
+    try:
+        return Tools(read_config(TOOLS_CONFIG))
+    except OSError:
+        return Tools({})
+
+
+# --- MCP: one JSON-RPC message per line ----------------------------------------------------------
+
+VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+
+class Wrong(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+def answer(method, params):
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        folders = ", ".join(current_tools().access.named) or "keine"
+        return {"protocolVersion": version if version in VERSIONS else VERSIONS[0],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "local-ai-mcp", "title": "Lese-Werkzeuge für diesen Computer", "version": "1.0"},
+                "instructions": f"Lesbare Ordner: {folders}. Alles andere ist gesperrt. Die Werkzeuge lesen nur."}
+    if method == "ping":
+        return {}
+    if method == "tools/list":
+        return {"tools": DESCRIPTIONS}
+    if method == "tools/call":
+        arguments = params.get("arguments") or {}
+        if params.get("name") not in FUNCTIONS or not isinstance(arguments, dict):
+            raise Wrong(-32602, f"unknown tool or wrong arguments: {params.get('name')}")
+        text, error = current_tools().call(params["name"], arguments)
+        # names that are not UTF-8
+        text = text.encode(errors="replace").decode()
+        return {"content": [{"type": "text", "text": text}], "isError": error}
+    raise Wrong(-32601, f"unknown method: {method}")
+
+
+def handle(line):
+    """The reply to one line, or None for a notification."""
+    number = None
+    try:
+        try:
+            message = json.loads(line)
+        except ValueError:
+            raise Wrong(-32700, "no JSON") from None
+        if not isinstance(message, dict) or not isinstance(message.get("method"), str):
+            raise Wrong(-32600, "no request")
+        number = message.get("id")
+        if number is None:
+            return None
+        params = message.get("params") or {}
+        if not isinstance(params, dict):
+            raise Wrong(-32602, "wrong params")
+        reply = {"result": answer(message["method"], params)}
+    except Wrong as error:
+        reply = {"error": {"code": error.code, "message": str(error)}}
+    except Exception as error:  # one broken call must not end the server
+        syslog.syslog(syslog.LOG_ERR, f"{type(error).__name__}: {error}")
+        reply = {"error": {"code": -32603, "message": type(error).__name__}}
+    return {"jsonrpc": "2.0", "id": number, **reply}
+
+
+def main():
+    syslog.openlog("local-ai-mcp")
+    for line in sys.stdin.buffer:
+        if line.strip():
+            reply = handle(line)
+            if reply:
+                sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, BrokenPipeError):
+        os._exit(0)
