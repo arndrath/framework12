@@ -4,10 +4,12 @@
 // field with its program's icon and its title, the rest is free paper. There when there is a
 // window on the desktop. Where you are: the room that is zoomed into has a bright finder frame,
 // the rest of the minimap is dimmed (it follows keys and pinch, the script reports every change).
-//   hover a field            its title takes the window's colour, here and in the list below (the
-//                            only colour; design system, "Fensterfarben"); the live preview right
-//                            of the bar; minimise and x (close) at its top right, their place is
-//                            kept free
+//   hover a field            its title takes the window's colour, here and in the list below, and
+//                            so does its outline here (design system, "Fensterfarben"; never a
+//                            fill); the same with the pointer on its row in the list. Where other
+//                            windows lie on it, the outline is dashed then (dashed = covered,
+//                            dotted = minimised). The live preview right of the bar; minimise and x
+//                            (close) at its top right, their place is kept free
 //   click on a field         one level in toward that window (like Meta+Shift+Down over it),
 //                            once the time for a double click is over
 //   double click             that window alone (like Meta+Z); on the field shown alone: one
@@ -20,9 +22,8 @@
 //                            Dragging a selected field moves them all, as one room, to the edge
 //                            of another field; they stay a room. A plain click elsewhere, or on
 //                            free paper, unselects them all.
-//   free-floating windows lie over the fields where they are, as layers. A window covered by
-//                            another has no sign: only the part of an outline that is seen is
-//                            drawn. A click brings one to the front (a maximised one: restores it)
+//   free-floating windows lie over the fields where they are, as layers. At rest only
+//                            the part of an outline that is seen is drawn. A click brings one to the front (a maximised one: restores it)
 //   hover a program at the top: the titles of its fields light up
 //   click on free paper      everything (like Meta+Shift+Z)
 //   drag a field onto the middle of another: the two change places; onto its edge: docks it
@@ -57,7 +58,8 @@ Item {
     width: parent ? parent.width : 0
     height: shown ? paper.height + (map.marked.length > 0 || fieldDrag.hint !== "" ? bar.rowHeight : 0) : 0
 
-    // An outline, drawn where it is seen: not where other windows lie on it.
+    // An outline, drawn where it is seen; where other windows lie on it: not at all, or dashed
+    // (dashes: the window under the pointer).
     // covers: rects of the windows above, in parts of the paper; ox, oy: its place on the paper.
     component Outline: Shape {
         id: ol
@@ -66,14 +68,15 @@ Item {
         property real oy: 0
         property color colour: "#5a5a5a"
         property real lineWidth: 1
+        property bool dashes: false
         readonly property real pw: paper.width
         readonly property real ph: paper.height
-        readonly property string path: {
+        readonly property var paths: {
             const w = width, h = height, i = lineWidth / 2
             const cs = (covers || []).map(c => ({ x0: c.x * pw - ox, y0: c.y * ph - oy,
                                                  x1: (c.x + c.width) * pw - ox, y1: (c.y + c.height) * ph - oy }))
-            let solid = ""
-            // one edge: at (across), along 0..len, without the parts a cover hides
+            let solid = "", dashed = ""
+            // one edge: at (across), along 0..len, the parts a cover hides are dashed
             function edge(horizontal, at, len) {
                 const iv = []
                 for (const c of cs) {
@@ -91,17 +94,40 @@ Item {
                 const seg = (a, b) => horizontal ? "M " + a + " " + at + " L " + b + " " + at + " "
                                                  : "M " + at + " " + a + " L " + at + " " + b + " "
                 let pos = 0
-                for (const [a, b] of merged) { if (a > pos) solid += seg(pos, a); pos = b }
+                for (const [a, b] of merged) { if (a > pos) solid += seg(pos, a); dashed += seg(a, b); pos = b }
                 if (pos < len) solid += seg(pos, len)
             }
             if (w > 0 && h > 0) { edge(true, i, w); edge(true, h - i, w); edge(false, i, h); edge(false, w - i, h) }
-            return solid
+            return { solid: solid, dashed: dashed }
         }
         ShapePath {
             strokeColor: ol.colour; strokeWidth: ol.lineWidth; fillColor: "transparent"
             capStyle: ShapePath.FlatCap
-            PathSvg { path: ol.path }
+            PathSvg { path: ol.paths.solid }
         }
+        ShapePath {
+            strokeColor: ol.dashes ? ol.colour : "transparent"; strokeWidth: ol.lineWidth; fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [3, 3]
+            PathSvg { path: ol.dashes ? ol.paths.dashed : "" }
+        }
+    }
+    // The same outline in the window's colour, over everything else in the minimap, while the
+    // pointer is on the window's field or its row in the list. It fades in over the quiet one.
+    // of: the field or layer it belongs to (it goes where that goes)
+    component HoverOutline: Outline {
+        property Item of
+        property string wid
+        parent: hoverOutlines
+        x: of.x; y: of.y; width: of.width; height: of.height
+        ox: of.x; oy: of.y
+        lineWidth: 1 / bar.dpr
+        colour: bar.colourOf(wid)
+        dashes: true
+        opacity: wid !== "" && wid === bar.hoveredWin && !fieldDrag.moved ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: bar.colourDuration } }
     }
 
     function winOf(id) { return bar.shownWins.find(w => w.id === id) || null }
@@ -192,6 +218,7 @@ Item {
                     lineWidth: 1 / bar.dpr
                     colour: bar.quieter
                 }
+                HoverOutline { of: field; wid: field.f.id; covers: field.f.covers || [] }
                 // a selection shown and this one not in it: dim
                 Rectangle {
                     anchors.fill: parent
@@ -378,6 +405,7 @@ Item {
                     lineWidth: 1 / bar.dpr
                     colour: bar.quieter
                 }
+                HoverOutline { of: layer; wid: layer.modelData.id; covers: layer.modelData.covers || [] }
                 // the label: black under icon and title, as wide as they need
                 Rectangle {
                     visible: layer.front && layer.win !== null
@@ -443,6 +471,9 @@ Item {
                 }
             }
         }
+
+        // the outline of the window under the pointer, over fields, layers and the dimming
+        Item { id: hoverOutlines; anchors.fill: parent; z: 3 }
 
         // What a drop would give, before it is done: the layout as the script works it out
         // (rooms.preview), over the minimap: the docked windows, over them what floats then. The

@@ -110,8 +110,8 @@ Rectangle {
 
     // Window colours (design system, "Fensterfarben", win-*; all 8.5:1 on black): each window
     // gets the next free one when it opens; when it closes, its colour is free again. Only as
-    // the colour of its title, while the pointer is on its row or its minimap field: never a
-    // fill, a stripe or an outline. Each virtual desktop has its own seven (a window on all
+    // the colour of its title and of its outline in the minimap, while the pointer is on its row
+    // or its minimap field: never a fill or a stripe, not round its row or the window itself. Each virtual desktop has its own seven (a window on all
     // desktops: those of the first). More windows on a desktop than colours: the newest go
     // without (topink) until one is free.
     readonly property var windowColours: ["#c6a100", "#ee8d3b", "#f67fa4", "#be90f6", "#929dff", "#6ea5ff", "#00bb88"]

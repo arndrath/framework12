@@ -676,6 +676,24 @@ registerShortcut("RasterRoomsAhead", "Raster Rooms: Forward", "Meta+Ctrl+.", her
 registerShortcut("RasterRoomsPrevious", "Raster Rooms: Previous Room", "Meta+Alt+,", here(() => { if (roomsShown()) zoomNeighbour(-1); }));
 registerShortcut("RasterRoomsNext", "Raster Rooms: Next Room", "Meta+Alt+.", here(() => { if (roomsShown()) zoomNeighbour(1); }));
 
+// Three fingers (InputActions). Up: one level out; where there is none (everything is shown, or
+// the rooms are off), KWin's Overview. Down: the Overview closes if it is open, otherwise one
+// level in. The Overview's own shortcut only switches it over, so it is asked first.
+function overviewOpen(fn) {
+    callDBus("org.kde.KWin", "/Effects", "org.freedesktop.DBus.Properties", "Get", "org.kde.kwin.Effects", "activeEffects",
+             here(active => fn((active || []).indexOf("overview") >= 0)));
+}
+function toggleOverview() {
+    callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "Overview");
+}
+registerShortcut("RasterRoomsSwipeUp", "Raster Rooms (internal): 3 fingers up", "", () => overviewOpen(open => {
+    if (open) return;
+    if (roomsShown() && zoomNode()) zoomOut(); else toggleOverview();
+}));
+registerShortcut("RasterRoomsSwipeDown", "Raster Rooms (internal): 3 fingers down", "", () => overviewOpen(open => {
+    if (open) toggleOverview(); else if (roomsShown()) zoomIn();
+}));
+
 // While Meta is held, the veil (the same as for docking) shows the room that one level in
 // would open. InputActions tells the script: a keyboard trigger on Meta alone (and Meta+Shift)
 // invokes the internal shortcuts RasterRoomsMetaDown at its begin and RasterRoomsMetaUp at its
