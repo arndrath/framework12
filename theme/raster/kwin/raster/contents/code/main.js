@@ -21,6 +21,9 @@
 // The sliding itself is done by the companion effect "rasterslide". A script can only set the
 // final geometry, which KWin applies at once.
 
+// D-Bus addresses of the top ruler and the left bar (before the first use: KWin warns otherwise)
+const RULERS = ["org.raster.Rulers", "/rulers", "org.raster.Rulers"];
+const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
 const DEBUG = readConfig("Debug", false);
 const ONLY_CLASS = readConfig("OnlyClass", "");   // testing: only windows of this class make room
 function log(msg) { if (DEBUG) console.warn("raster: " + msg); }
@@ -223,8 +226,6 @@ function centreKRunner(w) {
 
 // ---- 5. rulers ----------------------------------------------------------------------------
 
-const RULERS = ["org.raster.Rulers", "/rulers", "org.raster.Rulers"];
-const LEFT = ["org.raster.Left", "/left", "org.raster.Left"];
 const RULER_SCREEN = "eDP-1";
 const rulers = new Set();         // ruler reserves while they are shown
 
