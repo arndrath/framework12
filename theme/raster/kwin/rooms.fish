@@ -26,7 +26,7 @@ set here (dirname (status filename))
 set backup ~/.local/share/raster/rooms-tiling-before.ini
 source $here/inputactions.fish
 or exit 1
-set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide RasterRoomsMetaDown RasterRoomsMetaUp RasterRoomsPrevious RasterRoomsNext RasterRoomsRequest RasterRoomsTabletOn RasterRoomsTabletOff
+set shortcuts RasterRoomsFloat RasterRoomsOut RasterRoomsIn RasterRoomsAlone RasterRoomsAll RasterRoomsBack RasterRoomsAhead RasterRoomsGlide RasterRoomsMetaDown RasterRoomsMetaUp RasterRoomsPrevious RasterRoomsNext RasterRoomsRequest RasterRoomsTabletOn RasterRoomsTabletOff RasterRoomsSwipeUp RasterRoomsSwipeDown
 
 # run a command quietly; if it fails, show what it said and stop
 function must

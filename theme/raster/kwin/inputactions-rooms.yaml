@@ -16,17 +16,18 @@
         - on: update
           interval: 0.25
           plasma_shortcut: kwin,RasterRoomsIn
-    # 3 Finger hoch -> eine Ebene heraus (ganz heraus: alles), runter -> hinein in den Raum unter dem Zeiger
+    # 3 Finger hoch -> eine Ebene heraus, ganz oben: KWins Overview;
+    # runter -> Overview zu, sonst hinein in den Raum unter dem Zeiger
     - type: swipe
       fingers: 3
       direction: up
       actions:
         - on: begin
-          plasma_shortcut: kwin,RasterRoomsOut
+          plasma_shortcut: kwin,RasterRoomsSwipeUp
     - type: swipe
       fingers: 3
       direction: down
       actions:
         - on: begin
-          plasma_shortcut: kwin,RasterRoomsIn
+          plasma_shortcut: kwin,RasterRoomsSwipeDown
     # raster-rooms end
