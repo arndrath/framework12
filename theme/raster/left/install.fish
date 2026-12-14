@@ -25,7 +25,8 @@ set bin ~/.local/share/raster/bin/raster-left
 set app ~/.local/share/applications/raster-left.desktop
 set autostart ~/.config/autostart/raster-left.desktop
 set service ~/.local/share/dbus-1/services/org.raster.Left.service
-set gestures ~/.config/inputactions/config.yaml
+source $here/../kwin/inputactions.fish      # ia_begin, ia_filter, ia_commit: that file in one step
+or exit 1
 set appletsrc ~/.config/plasma-org.kde.plasma.desktop-appletsrc
 set shortcuts ~/.config/kglobalshortcutsrc
 set meta_backspace 285212675   # Qt key code of Meta+Backspace
@@ -79,7 +80,10 @@ switch "$argv[1]"
         set_keys RasterLeftToggle 'Raster: Toggle Left Sidebar' ''
         set_keys 'Window Restore' 'Restore Window' $meta_backspace
         # gesture block
-        test -e $gestures; and sed -i '/# raster-left begin/,/# raster-left end/d' $gestures
+        test -e $ia; and grep -q '# raster-left begin' $ia
+        and begin
+            ia_begin; and ia_filter sed '/# raster-left begin/,/# raster-left end/d'; and ia_commit
+        end
         rm -f $bin $app $autostart $service ~/.config/rasterleftrc
         for po in $here/po/*/*.po
             rm -f $locale_dir/(basename (dirname $po))/LC_MESSAGES/(basename $po .po).mo
@@ -134,10 +138,10 @@ set_keys RasterLeftToggle 'Raster: Toggle Left Sidebar' $meta_backspace
 
 # gesture: none any more (Meta+Backspace and the corner open the bar). An old block from earlier
 # installs goes; InputActions reads the file at login.
-if test -e $gestures; and grep -q '# raster-left begin' $gestures
-    backup $gestures
-    sed -i '/# raster-left begin/,/# raster-left end/d' $gestures
-    echo "gesture removed: log out and in again"
+if test -e $ia; and grep -q '# raster-left begin' $ia
+    backup $ia
+    ia_begin; and ia_filter sed '/# raster-left begin/,/# raster-left end/d'; and ia_commit
+    and echo "gesture removed: log out and in again"
 end
 
 start_bar

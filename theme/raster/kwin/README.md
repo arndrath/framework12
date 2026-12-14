@@ -144,6 +144,8 @@ Not yet (stage 2): the path in the top bar; too small windows as paper, icon and
 
 Model tests without KWin: `node tools/rooms-test.js`.
 
+`rooms.fish` stops at the first step that fails, with what the tool said and exit code 1, and ends with one line that says what is installed, switched on and running. KWin keeps its list of packages for about 30 s: right after a first install the script is asked for again until KWin finds it (up to 40 s). The InputActions config is changed on a copy, checked (YAML, no empty section) and put in place with one `mv` (`inputactions.fish`, also used by `../left/install.fish`); if InputActions then finds an error, the file from before comes back.
+
 Install: `fish rooms.fish` (script and effect; copies, once each, the `[Tiling]` groups of all desktops to `~/.local/share/raster/rooms-tiling-before.ini` and `config.yaml` of InputActions to `config.yaml.bak-raster-zoom` and `config.yaml.bak-raster-swipe`; the swipes that opened the Overview are commented out between marks). Remove: `fish rooms.fish --remove` (script and effect off and gone, their shortcuts unregistered, the blocks out of the InputActions config and the swipes back, the tile copy of all desktops written back to `kwinrc`; KWin reads it at the next login).
 
 Tested on desktop 2 with test windows, keyboard moves (KWin 6.8.4): left edge docks with free paper right of it; right edge docks with free paper in between; beside a docked window from the free paper; resize moves the edge; minimise and back to the same place; Escape back into the room; dragged into the middle of a window: free again at its own size; reload keeps the rooms.
