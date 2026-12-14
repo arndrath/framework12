@@ -243,8 +243,14 @@ public:
         loadPins();
         m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
         QTimer::singleShot(0, this, &Left::invokeApply);
-        // the rooms as they are now (the request is empty: the script only reports)
-        QTimer::singleShot(0, this, [this] { invokeKWinShortcut(QStringLiteral("RasterRoomsRequest")); });
+        // The rooms as they are now. rasterrooms reports by itself when it is loaded; the bar asks
+        // now, each time it opens, and when KWin is there again after a restart.
+        m_roomsAnswer.setSingleShot(true);
+        m_roomsAnswer.setInterval(3000);
+        connect(&m_roomsAnswer, &QTimer::timeout, this, &Left::roomsGone);
+        QTimer::singleShot(0, this, &Left::askRooms);
+        auto *kwin = new QDBusServiceWatcher(QStringLiteral("org.kde.KWin"), bus, QDBusServiceWatcher::WatchForRegistration, this);
+        connect(kwin, &QDBusServiceWatcher::serviceRegistered, this, &Left::askRooms);
 
         auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
         connect(qGuiApp, &QGuiApplication::screenAdded, this, later);
@@ -476,6 +482,7 @@ public Q_SLOTS:
         m_open = on;
         if (debug()) qInfo("raster-left: open %d", on);
         if (!on) hidePreview();
+        else askRooms();
         apply(true);
         Q_EMIT openChanged();
         // Qt does not send PropertiesChanged by itself; the panel icon listens for it.
@@ -678,6 +685,7 @@ public Q_SLOTS:
         // no nulls (zoom: null): the property is also on D-Bus, which cannot carry them (a
         // GetAll would abort the bar); in QML a missing key reads the same
         for (auto it = o.begin(); it != o.end();) it = it->isNull() ? o.erase(it) : it + 1;
+        m_roomsAnswer.stop();
         const QVariantMap r = o.toVariantMap();
         if (r == m_rooms) return;
         m_rooms = r;
@@ -696,6 +704,7 @@ public Q_SLOTS:
     }
     Q_SCRIPTABLE QString takeRoomsRequest()
     {
+        m_roomsAnswer.stop();                        // the script is there
         return m_roomsRequests.isEmpty() ? QString() : m_roomsRequests.takeFirst();
     }
 
@@ -828,6 +837,22 @@ public:
         invokeKWinShortcut(QStringLiteral("RasterRoomsRequest"));
     }
 private:
+    // Ask rasterrooms for the rooms as they are (nothing waiting: it only reports). No answer:
+    // it is not loaded (any more), so what it said before does not count and the minimap goes,
+    // until it is loaded again and reports.
+    void askRooms()
+    {
+        m_roomsAnswer.start();
+        invokeKWinShortcut(QStringLiteral("RasterRoomsRequest"));
+    }
+    void roomsGone()
+    {
+        m_roomsRequests.clear();                     // not to be done much later
+        if (m_rooms.isEmpty()) return;
+        m_rooms.clear();
+        Q_EMIT roomsChanged();
+    }
+
     // Ask the KWin script to fetch and apply m_request (its shortcut has no key).
     void invokeApply() { invokeKWinShortcut(QStringLiteral("RasterApplyWindowOrder")); }
 
@@ -1113,6 +1138,7 @@ private:
     bool m_canConstrain = true;
     QJsonObject m_request;
     QVariantMap m_rooms;
+    QTimer m_roomsAnswer;                            // runs while rasterrooms owes an answer
     QRect m_veil;
     std::unique_ptr<QQuickView> m_veilView;
     QStringList m_roomsRequests;                     // for rasterrooms, oldest first
