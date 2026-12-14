@@ -46,6 +46,16 @@
 //     tabletTap(s)         tests: tap a tab of the tablet bar
 //     windowDrag(s)        a window is dragged over the open bar (id; "" when it leaves): the
 //                          bar shows where it goes; released there, the script minimises it
+//   from the KWin script "rasterrooms" (the minimap, Minimap.qml):
+//     setRooms(s)          the rooms of its desktop as JSON: {desktop, enabled, area: {width,
+//                          height}, zoom: rect or null, fields: [{id, x, y, width, height}]}
+//                          (rects as parts of the free paper, 0..1; fields: shown docked windows)
+//     setVeil(iiii)        the room a dock or a zoom would take (x, y, width, height on eDP-1,
+//                          logical px): the rest of the screen half under paper (#f4f4f2), a
+//                          2 device px line (#111111) round it, on a surface clicks go through
+//                          (Veil.qml); width 0: gone
+//     takeRoomsRequest() -> s  what the minimap asks for, as JSON; empty if nothing. Asked for
+//                          by invoking the script's shortcut "RasterRoomsRequest", like the order
 //   from the panel icon (plasmoid, inside plasmashell):
 //     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
 //                          can read them (it owns org.kde.JobViewServer). When the sender goes
@@ -84,6 +94,10 @@
 #include <QQmlEngine>
 #include <QQuickView>
 #include <QScreen>
+#include <QIcon>
+#include <QDirIterator>
+#include <QDir>
+#include <QHash>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -125,6 +139,16 @@ const Role ROLES[] = {
     {"net.thunderbird.Thunderbird", kli18n("Mail"), false},
     {"proton-pass", kli18n("Passwords"), false},
 };
+
+// Icons whose picture is drawn smaller than the others in the icon theme (YAMIS): a sibling of
+// the same theme in the usual size. preferences-system fills 104 of 160 px, systemsettings 136
+// like Files, Internet, Mail and Passwords.
+const QHash<QString, QString> ICON_SIZES = {{QStringLiteral("preferences-system"), QStringLiteral("systemsettings")}};
+QString evenIcon(const QString &icon)
+{
+    const QString other = ICON_SIZES.value(icon);
+    return !other.isEmpty() && QIcon::hasThemeIcon(other) ? other : icon;
+}
 
 const QStringList NEW_WINDOW_ACTIONS = {QStringLiteral("new-window"), QStringLiteral("NewWindow"), QStringLiteral("new_window")};
 
@@ -172,6 +196,8 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(QVariantList transfers READ transfers NOTIFY transfersChanged)    // KDE's jobs (setTransfers)
     Q_PROPERTY(QVariantList downloads READ downloads NOTIFY downloadsChanged)    // *.part in the download folder
     Q_PROPERTY(QString minimizeTarget READ minimizeTarget NOTIFY minimizeTargetChanged)  // window dragged over the bar
+    Q_PROPERTY(QVariantMap rooms READ rooms NOTIFY roomsChanged)       // from rasterrooms (setRooms)
+    Q_PROPERTY(QRect veil READ veil NOTIFY veilChanged)                // for Veil.qml
 
 public:
     Left()
@@ -217,6 +243,8 @@ public:
         loadPins();
         m_request = QJsonObject{{QStringLiteral("pins"), QJsonArray::fromStringList(m_pins)}};
         QTimer::singleShot(0, this, &Left::invokeApply);
+        // the rooms as they are now (the request is empty: the script only reports)
+        QTimer::singleShot(0, this, [this] { invokeKWinShortcut(QStringLiteral("RasterRoomsRequest")); });
 
         auto later = [this] { QTimer::singleShot(0, this, [this] { apply(false); }); };
         connect(qGuiApp, &QGuiApplication::screenAdded, this, later);
@@ -354,6 +382,31 @@ public:
     }
 
     // A program's name from its desktop file id ("firefox" -> "Firefox"), for the media widget.
+    // A program's icon name from its desktop file (the theme's, monochrome in YAMIS), evened out
+    // like the tools' icons; empty: none found.
+    Q_INVOKABLE QString appIcon(const QString &desktopId) const
+    {
+        const QString path = desktopPath(desktopId);
+        const QString icon = path.isEmpty() ? desktopId : KDesktopFile(path).readIcon();
+        // only an icon the theme itself draws: one from elsewhere (hicolor) is in colour and
+        // would show as a filled square when drawn as a mask; then a plain program icon
+        if (!icon.isEmpty() && inTheme(icon)) return evenIcon(icon);
+        return inTheme(QStringLiteral("application-x-executable")) ? QStringLiteral("application-x-executable") : QString();
+    }
+    static bool inTheme(const QString &name)
+    {
+        static QHash<QString, bool> known;
+        const auto it = known.constFind(name);
+        if (it != known.constEnd()) return *it;
+        bool found = false;
+        for (const QString &base : QIcon::themeSearchPaths()) {
+            QDirIterator files(base + QLatin1Char('/') + QIcon::themeName(), {name + QStringLiteral(".svg"), name + QStringLiteral(".png")},
+                               QDir::Files, QDirIterator::Subdirectories);
+            if (files.hasNext()) { found = true; break; }
+        }
+        known.insert(name, found);
+        return found;
+    }
     Q_INVOKABLE QString appName(const QString &desktopId) const
     {
         if (desktopId.isEmpty()) return QString();
@@ -619,6 +672,33 @@ public Q_SLOTS:
         Q_EMIT minimizeTargetChanged();
     }
 
+    Q_SCRIPTABLE void setRooms(const QString &json)
+    {
+        QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+        // no nulls (zoom: null): the property is also on D-Bus, which cannot carry them (a
+        // GetAll would abort the bar); in QML a missing key reads the same
+        for (auto it = o.begin(); it != o.end();) it = it->isNull() ? o.erase(it) : it + 1;
+        const QVariantMap r = o.toVariantMap();
+        if (r == m_rooms) return;
+        m_rooms = r;
+        Q_EMIT roomsChanged();
+    }
+    Q_SCRIPTABLE void setVeil(int x, int y, int w, int h)
+    {
+        const QRect r = w > 0 && h > 0 ? QRect(x, y, w, h) : QRect();
+        if (r == m_veil) return;
+        m_veil = r;
+        Q_EMIT veilChanged();
+        QScreen *s = builtInScreen();
+        if (r.isNull() || !s) { if (m_veilView) m_veilView->hide(); return; }
+        ensureVeil(s);
+        m_veilView->show();
+    }
+    Q_SCRIPTABLE QString takeRoomsRequest()
+    {
+        return m_roomsRequests.isEmpty() ? QString() : m_roomsRequests.takeFirst();
+    }
+
     Q_SCRIPTABLE QString stackRequest()
     {
         if (m_request.isEmpty()) return QString();
@@ -633,6 +713,8 @@ Q_SIGNALS:
     void widgetsChanged();
     void stackChanged();
     void pinsChanged();
+    void roomsChanged();
+    void veilChanged();
     void previewChanged();
     void rulersChanged();
     void surfaceChanged();
@@ -650,8 +732,11 @@ private Q_SLOTS:
     {
         if (on == m_tablet) return;
         m_tablet = on;
-        // first the windows (KWin script: maximise and back), while the bar and sides are as before
+        // first the windows (KWin script: maximise and back), while the bar and sides are as before.
+        // The rooms let go of them before and take them again after.
+        if (on) invokeKWinShortcut(QStringLiteral("RasterRoomsTabletOn"));
         invokeKWinShortcut(on ? QStringLiteral("RasterTabletOn") : QStringLiteral("RasterTabletOff"));
+        if (!on) invokeKWinShortcut(QStringLiteral("RasterRoomsTabletOff"));
         if (on) setOpen(false);
         apply(false);                                // the ruler goes too
         Q_EMIT rulersChanged();
@@ -712,7 +797,7 @@ private:
             if (label.isEmpty()) label = df.readName();
             const QString icon = df.readIcon();
             m_tools.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("app"), app},
-                                       {QStringLiteral("icon"), icon.isEmpty() ? app : icon},
+                                       {QStringLiteral("icon"), evenIcon(icon.isEmpty() ? app : icon)},
                                        {QStringLiteral("plus"), hasPlus(app)}});
         }
         Q_EMIT toolsChanged();
@@ -725,6 +810,24 @@ private:
         rebuildTools();
     }
 
+public:
+    QVariantMap rooms() const { return m_rooms; }
+    QRect veil() const { return m_veil; }
+    // The minimap asks rasterrooms for something: {op: "in" | "alone" | "all" | "dock" | "undock", win,
+    // target, side}. The script fetches it with takeRoomsRequest().
+    Q_INVOKABLE void roomsRequest(const QVariantMap &req)
+    {
+        // One after the other, nothing is lost; only the newest preview and divider place count.
+        const QString json = QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact));
+        const QString op = req.value(QStringLiteral("op")).toString();
+        const bool newestOnly = op == QLatin1String("preview") || op == QLatin1String("divide");
+        if (newestOnly && !m_roomsRequests.isEmpty() && m_roomsRequests.constLast().contains(QStringLiteral("\"op\":\"%1\"").arg(op)))
+            m_roomsRequests.last() = json;
+        else
+            m_roomsRequests << json;
+        invokeKWinShortcut(QStringLiteral("RasterRoomsRequest"));
+    }
+private:
     // Ask the KWin script to fetch and apply m_request (its shortcut has no key).
     void invokeApply() { invokeKWinShortcut(QStringLiteral("RasterApplyWindowOrder")); }
 
@@ -837,6 +940,28 @@ private:
         m_preview->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
         m_preview->setSource(QUrl(QStringLiteral("qrc:/raster-left/Preview.qml")));
         for (const auto &e : m_preview->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
+    }
+
+    // The veil: the whole screen, in the overlay layer, ignoring the zones, transparent; clicks
+    // and drags go through it to the windows below.
+    void ensureVeil(QScreen *s)
+    {
+        if (m_veilView && m_veilView->screen() == s) return;
+        m_veilView = std::make_unique<QQuickView>();
+        m_veilView->setScreen(s);
+        m_veilView->setColor(Qt::transparent);
+        m_veilView->setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput);
+        LS *ls = LS::get(m_veilView.get());
+        ls->setScreen(s);
+        ls->setLayer(LS::LayerOverlay);
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+        ls->setScope(QStringLiteral("utility"));        // no effect animates it
+        ls->setAnchors(LS::Anchors(LS::AnchorLeft | LS::AnchorTop | LS::AnchorRight | LS::AnchorBottom));
+        ls->setExclusiveZone(-1);
+        m_veilView->setResizeMode(QQuickView::SizeRootObjectToView);
+        m_veilView->rootContext()->setContextProperty(QStringLiteral("rasterLeft"), this);
+        m_veilView->setSource(QUrl(QStringLiteral("qrc:/raster-left/Veil.qml")));
+        for (const auto &e : m_veilView->errors()) qWarning("raster-left: %s", qPrintable(e.toString()));
     }
 
     // How wide the surface is now: bar + ruler, the ruler alone, or nothing (0).
@@ -987,6 +1112,10 @@ private:
     QDBusServiceWatcher *m_transferWatch = nullptr;
     bool m_canConstrain = true;
     QJsonObject m_request;
+    QVariantMap m_rooms;
+    QRect m_veil;
+    std::unique_ptr<QQuickView> m_veilView;
+    QStringList m_roomsRequests;                     // for rasterrooms, oldest first
     QRect m_surface;
     QVariantList m_previewItems;
     bool m_open = false;
