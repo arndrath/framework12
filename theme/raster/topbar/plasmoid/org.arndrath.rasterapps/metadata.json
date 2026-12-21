@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            { "Name": "Arnd Rath" }
+        ],
+        "Description": "The left bar's programs and the open ones as icons in the top bar",
+        "Icon": "preferences-system-windows",
+        "Id": "org.arndrath.rasterapps",
+        "License": "GPL-2.0-or-later",
+        "Name": "Raster Apps",
+        "Version": "0.1"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

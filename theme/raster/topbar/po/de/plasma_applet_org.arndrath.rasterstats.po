@@ -1,0 +1,49 @@
+# German translation of the Raster Stats panel widget.
+msgid ""
+msgstr ""
+"Project-Id-Version: plasma_applet_org.arndrath.rasterstats\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "a percentage"
+msgid "%1%"
+msgstr "%1%"
+
+msgid "CPU %1"
+msgstr "CPU %1"
+
+msgid "RAM %1 of %2"
+msgstr "RAM %1 von %2"
+
+msgid "Battery %1"
+msgstr "Akku %1"
+
+msgid "Battery %1, %2 left"
+msgstr "Akku %1, noch %2"
+
+msgid "Battery %1, charging"
+msgstr "Akku %1, lädt"
+
+msgid "Battery %1, charging, full in %2"
+msgstr "Akku %1, lädt, voll in %2"
+
+msgid "Battery %1, plugged in"
+msgstr "Akku %1, am Netzteil"
+
+msgid "Thresholds"
+msgstr "Schwellen"
+
+msgid "CPU and RAM, warning from (%):"
+msgstr "CPU und RAM, Warnung ab (%):"
+
+msgid "CPU and RAM, critical from (%):"
+msgstr "CPU und RAM, kritisch ab (%):"
+
+msgid "Battery, warning at (%):"
+msgstr "Akku, Warnung bei (%):"
+
+msgid "Battery, critical at (%):"
+msgstr "Akku, kritisch bei (%):"
