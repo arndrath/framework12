@@ -56,7 +56,7 @@ Toggle, all four the same D-Bus call (`toggle` on `org.raster.Left`):
 
 | Way | What |
 | --- | --- |
-| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. The usual sidebar icon without an arrow: a frame with a line near its left side; closed = the frame alone (the line lies on its left side), open = line at its place and the strip left of it filled; in between while the pointer nears the screen corner. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
+| panel icon | left in the top bar, in place of the application launcher, with the account's name (Glass TTY 10 pt like the clock, topink) next to it. With the top bar's program icons (`../topbar/`) the name is off (`showName`). The usual sidebar icon without an arrow: a frame with a line near its left side; closed = the frame alone (the line lies on its left side), open = line at its place and the strip left of it filled; in between while the pointer nears the screen corner. 1 device px strokes like the clock's font; topmuted at rest, topink on hover |
 | top left corner | the pointer pushed into the screen corner (KWin screen edge) |
 | **Meta+Backspace** | KWin script shortcut *Raster: Toggle Left Sidebar* (KWin's *Window Restore* gives up this key, see below) |
 

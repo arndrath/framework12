@@ -1,5 +1,6 @@
-// Raster Left – panel icon for the left bar, with the account's name next to it. Click opens or
-// closes the bar. It replaces the application launcher.
+// Raster Left – panel icon for the left bar. Click opens or closes the bar. It replaces the
+// application launcher. Next to it the account's name, unless the top bar's program icons stand
+// there (../topbar: its installer sets showName to false, --remove sets it back).
 //
 // The icon is the usual sidebar icon without an arrow: a frame with a vertical line near its
 // left side. Closed: only the outline and the line. Open: the strip left of the line is filled.
@@ -184,6 +185,7 @@ PlasmoidItem {
                 }
 
                 Text {
+                    visible: Plasmoid.configuration.showName
                     anchors.verticalCenter: parent.verticalCenter
                     text: user.fullName || user.loginName
                     color: root.topink

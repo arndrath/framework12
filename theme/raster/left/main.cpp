@@ -56,6 +56,15 @@
 //                          (Veil.qml); width 0: gone
 //     takeRoomsRequest() -> s  what the minimap asks for, as JSON; empty if nothing. Asked for
 //                          by invoking the script's shortcut "RasterRoomsRequest", like the order
+//   for the top bar's widgets (../topbar, plasmoids inside plasmashell):
+//     property apps (s)    the programs at the top as JSON: [{app, name, icon}], with
+//                          PropertiesChanged: the one list ([Tools] Apps), the top bar has no own
+//     property tablet (b)  with PropertiesChanged: the tablet bar covers the panel
+//     iconFor(s) -> s      a program's icon as the bar shows it (with the stand-in for icons the
+//                          theme does not have)
+//     startApp(s), newWindow(s)   start a program / open a new window of it, by desktop file id
+//     closing(s)           a window (id) was asked to close: rasterrooms brings its question
+//                          ("Save?") to the front
 //   from the panel icon (plasmoid, inside plasmashell):
 //     setTransfers(s)      KDE's running jobs as JSON, for the Transfers widget. Only plasmashell
 //                          can read them (it owns org.kde.JobViewServer). When the sender goes
@@ -183,6 +192,7 @@ class Left : public QObject, protected QDBusContext
     Q_PROPERTY(qreal markY READ markY NOTIFY markChanged)             // pointer, from the screen top; NaN: none
     Q_PROPERTY(bool fullScreen READ isFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(QVariantList tools READ tools NOTIFY toolsChanged)
+    Q_PROPERTY(QString apps READ appsJson NOTIFY toolsChanged SCRIPTABLE true)   // tools for the top bar, JSON
     // widgets under "Windows": [{id, shown}] in their order (Widgets/Order, Widgets/Hidden)
     Q_PROPERTY(QVariantList widgets READ widgets NOTIFY widgetsChanged)
     Q_PROPERTY(QStringList stack READ stack NOTIFY stackChanged)       // window ids, top first
@@ -267,6 +277,17 @@ public:
     // At start: the ruler alone, if the rulers are on.
     void show() { apply(false); }
     QVariantList tools() const { return m_tools; }
+    QString appsJson() const
+    {
+        QJsonArray out;
+        for (const QVariant &v : m_tools) {
+            const QVariantMap t = v.toMap();
+            const QString app = t.value(QStringLiteral("app")).toString();
+            out << QJsonObject{{QStringLiteral("app"), app}, {QStringLiteral("name"), appName(app)},
+                               {QStringLiteral("icon"), t.value(QStringLiteral("icon")).toString()}};
+        }
+        return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+    }
     QStringList stack() const { return m_stack; }
     QStringList pins() const { return m_pins; }
     QString minimizeTarget() const { return m_minimizeTarget; }
@@ -485,11 +506,7 @@ public Q_SLOTS:
         else askRooms();
         apply(true);
         Q_EMIT openChanged();
-        // Qt does not send PropertiesChanged by itself; the panel icon listens for it.
-        QDBusMessage m = QDBusMessage::createSignal(QLatin1String(PATH), QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                    QStringLiteral("PropertiesChanged"));
-        m << QLatin1String(IFACE) << QVariantMap{{QStringLiteral("open"), m_open}} << QStringList();
-        QDBusConnection::sessionBus().send(m);
+        announce(QStringLiteral("open"), m_open);
     }
 
     // Layers: order and pins. From the bar, and over D-Bus for tests and scripts:
@@ -586,10 +603,7 @@ public Q_SLOTS:
         if (a == m_approach) return;
         m_approach = a;
         Q_EMIT approachChanged();
-        QDBusMessage m = QDBusMessage::createSignal(QLatin1String(PATH), QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                    QStringLiteral("PropertiesChanged"));
-        m << QLatin1String(IFACE) << QVariantMap{{QStringLiteral("approach"), m_approach}} << QStringList();
-        QDBusConnection::sessionBus().send(m);
+        announce(QStringLiteral("approach"), m_approach);
     }
 
     Q_SCRIPTABLE void cursor(int x, int y)
@@ -624,6 +638,20 @@ public Q_SLOTS:
 
     // For the KWin script when it (re)loads: tablet mode on? (also the test switch)
     Q_SCRIPTABLE bool isTablet() const { return m_tablet; }
+
+    // ---- for the top bar's widgets ----
+    Q_SCRIPTABLE QString iconFor(const QString &app) const
+    {
+        for (const QVariant &v : m_tools)
+            if (v.toMap().value(QStringLiteral("app")).toString() == app) return v.toMap().value(QStringLiteral("icon")).toString();
+        return appIcon(app);
+    }
+    Q_SCRIPTABLE void startApp(const QString &app) { launch(app); }
+    Q_SCRIPTABLE void newWindow(const QString &app) { launchNew(app); }
+    Q_SCRIPTABLE void closing(const QString &id)
+    {
+        roomsRequest({{QStringLiteral("op"), QStringLiteral("closing")}, {QStringLiteral("win"), id}});
+    }
 
     Q_SCRIPTABLE QString pinState()
     {
@@ -749,6 +777,7 @@ private Q_SLOTS:
         if (on) setOpen(false);
         apply(false);                                // the ruler goes too
         Q_EMIT rulersChanged();
+        announce(QStringLiteral("tablet"), m_tablet);
         // the right side: closed while folded, opened again only if it was open before
         if (on && m_rightOpen) { toggleRightSide(); m_rightByTablet = true; }
         else if (!on && m_rightByTablet) { toggleRightSide(); m_rightByTablet = false; }
@@ -810,6 +839,16 @@ private:
                                        {QStringLiteral("plus"), hasPlus(app)}});
         }
         Q_EMIT toolsChanged();
+        announce(QStringLiteral("apps"), appsJson());
+    }
+
+    // Qt does not send PropertiesChanged by itself; the panel's widgets listen for it.
+    static void announce(const QString &property, const QVariant &value)
+    {
+        QDBusMessage m = QDBusMessage::createSignal(QLatin1String(PATH), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                    QStringLiteral("PropertiesChanged"));
+        m << QLatin1String(IFACE) << QVariantMap{{property, value}} << QStringList();
+        QDBusConnection::sessionBus().send(m);
     }
 
     void saveTools()

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="loadWarn" type="Int">
+      <label>CPU and RAM: warn colour from this percentage on</label>
+      <default>75</default><min>1</min><max>100</max>
+    </entry>
+    <entry name="loadCritical" type="Int">
+      <label>CPU and RAM: signal colour from this percentage on</label>
+      <default>90</default><min>1</min><max>100</max>
+    </entry>
+    <entry name="batteryWarn" type="Int">
+      <label>Battery: warn colour at this percentage and below</label>
+      <default>20</default><min>0</min><max>100</max>
+    </entry>
+    <entry name="batteryCritical" type="Int">
+      <label>Battery: signal colour at this percentage and below</label>
+      <default>10</default><min>0</min><max>100</max>
+    </entry>
+    <entry name="testValues" type="String">
+      <label>Test mode: fixed values as JSON instead of the sensors (see README); empty: off</label>
+      <default></default>
+    </entry>
+  </group>
+</kcfg>

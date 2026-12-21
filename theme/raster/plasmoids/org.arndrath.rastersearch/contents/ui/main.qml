@@ -1,6 +1,7 @@
 // Raster Search – a quiet search field in the panel. Click opens KRunner.
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
@@ -36,14 +37,64 @@ PlasmoidItem {
         // Icon + word sit exactly in the centre; the shortcut fades in on hover
         // to the right of it without moving anything.
         Item {
+            id: field
             readonly property int gap: 16
             Layout.preferredWidth: row.implicitWidth + 2 * (hint.implicitWidth + gap) + 16
             Layout.minimumWidth: Layout.preferredWidth
             Layout.fillHeight: true
 
+            // Exactly the middle of the panel: the two spacers left and right only come near it
+            // (3 to 9 px off, more the more the two sides differ), so the rest is made up here,
+            // on a whole device pixel. Again whenever something above moves.
+            property real rowX: (width - row.width) / 2
+            function align() {
+                listen()
+                const w = Window.window
+                if (!w) return
+                const px = 1 / w.devicePixelRatio
+                const x = Math.round((w.width - row.width) / 2 / px) * px - field.mapToItem(null, 0, 0).x
+                // never out of the field (a panel without spacers, a vertical one)
+                rowX = Math.abs(x - (width - row.width) / 2) <= hint.implicitWidth ? x : (width - row.width) / 2
+            }
+            onWidthChanged: Qt.callLater(align)
+            Connections {
+                target: field.Window.window
+                function onWidthChanged() { Qt.callLater(field.align) }
+            }
+            // Listens to everything above in the panel. The chain is not complete when this is
+            // created, so each align() looks again; cut on removal, the panel lives on.
+            property var above: []
+            function later() { Qt.callLater(align); settle.restart() }
+            // Plasma glides widgets to a new place without telling: look again until all is still.
+            Timer {
+                id: settle
+                interval: 300
+                property string last: ""
+                onTriggered: {
+                    field.align()
+                    const now = String(field.mapToItem(null, 0, 0))
+                    if (now !== last) { last = now; restart() }
+                }
+            }
+            function listen() {
+                for (let p = field; p; p = p.parent) {
+                    if (above.includes(p)) continue
+                    above.push(p)
+                    for (const s of [p.xChanged, p.yChanged, p.parentChanged]) s.connect(later)
+                }
+            }
+            Component.onDestruction: {
+                for (const p of above)
+                    if (p) for (const s of [p.xChanged, p.yChanged, p.parentChanged]) s.disconnect(later)
+            }
+            Window.onWindowChanged: later()
+            Component.onCompleted: later()
+
             RowLayout {
                 id: row
-                anchors.centerIn: parent
+                x: field.rowX
+                anchors.verticalCenter: parent.verticalCenter
+                onWidthChanged: Qt.callLater(field.align)
                 spacing: 8
 
                 Kirigami.Icon {
